@@ -114,10 +114,10 @@ You can preview the layout while files await review. Only applied orders
 appear. Finish **Scan & fix** before printing or exporting. Check the
 delivery label and store totals. Click a store to edit its order.
 
-The original template and older catalogues start with **Master** adding
-**Inside** quantities across stores and **Backroom** including a **Short**
-column. You can change all three lists. Packing lists mark specials with
-an S. Totals at the bottom cover the entire printed page.
+In the original Excel template, **Master** totals **Inside** quantities
+across stores and **Backroom** includes a **Short** column. You can change
+all three lists. Packing lists mark specials with an S. Totals at the
+bottom cover the entire printed page.
 
 - Select a tab or choose a list from the menu. Set **Fit to one A4 page**
   and **Product columns**.
@@ -196,14 +196,8 @@ distribution ZIP separate from your working copy.
 
 ## Updates
 
-**First upgrade from 0.1–0.4.** Close all copies of Store List Helper and
-back up the whole folder. Extract the Windows x64 ZIP. Copy the contents of
-the extracted version folder into your existing folder, replacing the program
-files. Keep `data/` next to `StoreListHelper.exe`. Launch that copy and
-check your catalogue and history. Older databases upgrade on first open.
-
-**From 0.5 onwards.** Click the version at the bottom right to check manually
-or change **Automatically check once a day**. This setting and the time of
+Click the version number at the bottom right to check for updates or
+change **Automatically check once a day**. This setting and the time of
 the last automatic check are stored in `data/updates.json`. When enabled,
 the app asks GitHub for the latest stable release in the background. GitHub
 receives a normal HTTPS request. Orders, scans and filenames stay local.

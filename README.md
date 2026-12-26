@@ -39,12 +39,11 @@ totals sheet. The app counts each product once per totals sheet.
 
 ## Updates
 
-Select the **version number** at the bottom right to check for updates or
-turn off daily checks. When **Update available** appears, review the notes
-and choose **Download and restart** when convenient. Checks contact GitHub.
-Orders stay on your PC and all order features work offline.
-
-Upgrading from 0.4 or earlier? [Install 0.5 manually once](docs/guide.md#updates).
+Select the **version number** at the bottom right to
+[check for updates](docs/guide.md#updates) or turn off daily checks.
+When **Update available** appears, review the notes and choose **Download
+and restart** when convenient. Checks contact GitHub. Orders stay on your
+PC and all order features work offline.
 
 ## Backups
 
