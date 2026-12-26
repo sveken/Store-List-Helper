@@ -1,1 +1,61 @@
-/example-lists
+# Local tools, builds and portable copies
+/.local/
+target/
+dist/
+*.exe
+*.zip
+*.7z
+*.rar
+*.tar.gz
+*.log
+*.tmp
+*.bak
+.DS_Store
+__pycache__/
+
+# Orders, scans and backups can also be inside a renamed app folder.
+example-lists
+data/
+exports/
+output/
+backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Protect loose attachments, pasted orders and exported lists anywhere.
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+*.ods
+*.csv
+*.tsv
+*.eml
+*.msg
+*.txt
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+*.webp
+*.heic
+
+# Reviewed documentation screenshots use the fictional sample data.
+!/docs/order-sheet.jpg
+!/docs/print-preview.jpg
+
+# Developer credentials and private configuration
+.env
+.env.*
+.cargo/credentials
+.cargo/credentials.toml
+*.key
+*.pem
+*.pfx
+*.p12
