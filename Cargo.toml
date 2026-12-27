@@ -1,6 +1,6 @@
 [package]
 name = "store-list-helper"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 license = "MIT"
 description = "An offline Windows order importer, reviewer and A4 list printer"
