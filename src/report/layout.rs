@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::{List, PrintOptions};
+use super::List;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProductColumns {
@@ -15,6 +15,8 @@ pub enum ProductColumns {
 pub struct Layout {
     pub fit: bool,
     pub columns: ProductColumns,
+    #[serde(default)]
+    pub hide_page_totals: bool,
 }
 
 impl Default for Layout {
@@ -22,7 +24,14 @@ impl Default for Layout {
         Self {
             fit: true,
             columns: ProductColumns::Auto,
+            hide_page_totals: false,
         }
+    }
+}
+
+impl Layout {
+    pub fn normal_rows(self) -> usize {
+        if self.hide_page_totals { 35 } else { 34 }
     }
 }
 
@@ -47,17 +56,12 @@ pub struct Pagination {
     pub pages: usize,
 }
 
-// At 90 rows the printable body has about 2.6 mm per line. Beyond this,
-// keep extra pages rather than letting the rows shrink indefinitely.
-const FINE_ROWS: usize = 90;
-pub(super) const NORMAL_ROWS: usize = 34;
 const NORMAL_STORES: usize = 6;
 const WIDE_STORES: usize = 10;
 
 impl List {
     /// Plan the filtered report once, before drawing or exporting its tables.
-    pub fn pagination(&self, options: &PrintOptions, products: usize, stores: usize) -> Pagination {
-        let layout = options.layouts.get(self.id);
+    pub fn pagination(&self, layout: Layout, products: usize, stores: usize) -> Pagination {
         // Two product blocks give a taller row. A wide store grid benefits
         // from keeping the full page width for its quantity columns.
         let split = match layout.columns {
@@ -77,12 +81,12 @@ impl List {
         };
         let per_block = products.div_ceil(columns);
         let rows = if layout.fit {
+            // Removing the 6.6 mm total row frees space for two fitted rows at about 2.6 mm each.
+            let limit = if layout.hide_page_totals { 92 } else { 90 };
             // Balance overflow pages so there isn't a nearly empty last sheet.
-            per_block
-                .div_ceil(per_block.div_ceil(FINE_ROWS).max(1))
-                .max(1)
+            per_block.div_ceil(per_block.div_ceil(limit).max(1)).max(1)
         } else {
-            NORMAL_ROWS
+            layout.normal_rows()
         };
         Pagination {
             columns,

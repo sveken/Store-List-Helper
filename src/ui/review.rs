@@ -5,7 +5,7 @@ pub(in crate::ui) use photos::Viewer;
 pub(in crate::ui) use picker::Picker;
 
 use super::{App, Dialog, Step, dialogs, theme::*};
-use crate::import::{Choice, Draft, Scope};
+use crate::import::{Choice, Draft, Scope, SuggestionCache};
 use crate::model::Store;
 use eframe::egui::{Align, ComboBox, Context, Layout, TextEdit, Ui};
 
@@ -16,6 +16,7 @@ pub(super) struct ReviewUi {
     search: String,
     error: Option<String>,
     photos: photos::Photos,
+    suggestions: SuggestionCache,
     jump: Option<usize>,
     highlight: Option<usize>,
     open_page: Option<Viewer>,
@@ -28,6 +29,14 @@ enum Filter {
     Issues,
     Special,
     Blanks,
+}
+
+fn source_hint(details: &str, retry_name: &str) -> String {
+    if retry_name.is_empty() {
+        details.to_owned()
+    } else {
+        format!("{details}\nSecond reading   ·   {retry_name}")
+    }
 }
 
 impl ReviewUi {
@@ -81,7 +90,7 @@ impl App {
             }
             let draft = &self.data.imports.pending[selected];
             let hint = draft.suggested_store(&self.data);
-            let review = draft.review(&self.data);
+            let review = draft.review_with(&self.data, Some(&mut self.review.suggestions));
             let draft = &mut self.data.imports.pending[selected];
             let scanned = draft.rows.iter().any(|r| r.source.scan.is_some());
             let source_count = draft.source_count();
@@ -218,7 +227,12 @@ impl App {
             if let Some(page) = self.review.open_page.take() {
                 self.dialog = Some(Dialog::Scan(page));
             } else if let Some(i) = pick {
-                self.dialog = Some(Dialog::Pick(Picker::new(&self.data, selected, i)));
+                self.dialog = Some(Dialog::Pick(Picker::new(
+                    &self.data,
+                    selected,
+                    i,
+                    review.suggestions[i],
+                )));
             }
             if apply {
                 let store = self.data.imports.pending[selected].store.unwrap();

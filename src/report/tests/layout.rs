@@ -115,6 +115,85 @@ fn full_lists_fit_one_sheet_each_and_keep_catalogue_order() {
 }
 
 #[test]
+fn hiding_page_totals_gives_products_more_space_without_losing_store_codes_or_quantities() {
+    let mut data = catalogue(82, 55);
+    data.set_order(
+        6,
+        42,
+        Order {
+            quantity: 7,
+            special: true,
+        },
+    );
+    let mut options = PrintOptions::default();
+    for (id, first) in [(1, "Product 1"), (2, "Product 83"), (3, "Product 1")] {
+        let list = data.list(id).unwrap();
+        let original = list.pages(&data, &options);
+        assert!(labels(&original[0]).contains(&"Page total"));
+        options.layouts.get_mut(id).hide_page_totals = true;
+        let pages = list.pages(&data, &options);
+        let [page] = pages.as_slice() else {
+            panic!("Expected one page for {}", list.name);
+        };
+        check_bounds(page);
+        assert!(position(page, first).h > position(&original[0], first).h);
+        let text = labels(page);
+        assert!(!text.contains(&"Page total"));
+        assert!(text.contains(&"Page 1 of 1"));
+        if list.is_totals() {
+            assert!(text.windows(3).any(|w| w == ["Product 42", "7", "7"]));
+            assert_eq!(text.iter().filter(|&&s| s == "Total").count(), 2);
+        } else if list.shortage() {
+            assert!(text.contains(&"Short"));
+        } else {
+            assert!(text.contains(&"S6 · Market 6"));
+            assert!(text.windows(2).any(|w| w == ["Product 42", "7 S"]));
+        }
+    }
+
+    // When the column headings already identify each store, omit the key too.
+    let inside = data.list(1).unwrap().pages(&data, &options);
+    for store in &mut data.stores {
+        store.name = format!("M{}", store.id);
+    }
+    let short = data.list(1).unwrap().pages(&data, &options);
+    assert!(labels(&short[0]).contains(&"M6"));
+    assert!(position(&short[0], "Product 1").h > position(&inside[0], "Product 1").h);
+}
+
+#[test]
+fn hidden_totals_fit_more_rows_per_column_and_still_paginate_at_the_limit() {
+    for (fit, columns, capacity) in [
+        (false, ProductColumns::One, 35),
+        (false, ProductColumns::Two, 70),
+        (true, ProductColumns::One, 92),
+        (true, ProductColumns::Two, 184),
+    ] {
+        let mut data = catalogue(capacity + 1, 0);
+        let list = data.list(1).unwrap();
+        let mut options = PrintOptions::default();
+        *options.layouts.get_mut(1) = Layout {
+            fit,
+            columns,
+            hide_page_totals: true,
+        };
+        let pages = list.pages(&data, &options);
+        assert_eq!(pages.len(), 2);
+        assert!(pages.iter().all(|p| !labels(p).contains(&"Page total")));
+        assert!(labels(&pages[1]).contains(&format!("Product {}", capacity + 1).as_str()));
+
+        data.products.pop();
+        let list = data.list(1).unwrap();
+        let pages = list.pages(&data, &options);
+        assert_eq!(pages.len(), 1);
+        check_bounds(&pages[0]);
+        assert!(labels(&pages[0]).contains(&format!("Product {capacity}").as_str()));
+        options.layouts.get_mut(1).hide_page_totals = false;
+        assert_eq!(list.pages(&data, &options).len(), 2);
+    }
+}
+
+#[test]
 fn column_and_fit_controls_are_independent_and_follow_filtering() {
     let mut data = catalogue(83, 55);
     let mut options = PrintOptions::default();
@@ -122,6 +201,7 @@ fn column_and_fit_controls_are_independent_and_follow_filtering() {
     *options.layouts.get_mut(2) = Layout {
         columns: ProductColumns::Two,
         fit: false,
+        ..Layout::default()
     };
     let master = data.list(3).unwrap().pages(&data, &options);
     assert_eq!(

@@ -8,6 +8,137 @@ fn choose(data: &mut Workspace, store: i64, product: i64, scope: Scope) {
 }
 
 #[test]
+fn similar_names_require_confirmation_and_follow_catalogue_changes() {
+    let mut data = workspace();
+    queue(&mut data, "2 x Small roll\n1 x Unlisted").unwrap();
+    data.imports.pending[0].set_store(Some(1));
+    let mut cache = SuggestionCache::default();
+    let mut review = |data: &Workspace| data.imports.pending[0].review_with(data, Some(&mut cache));
+    let result = review(&data);
+    assert_eq!(result.suggestions, [Some(1), None]);
+    assert_eq!(result.issues, [Some(Issue::Product); 2]);
+    assert!(data.apply_import(0, false).is_err());
+
+    // A later row already using this product must suppress the shortcut.
+    data.imports.pending[0].rows[1].choice = Choice::Product(1);
+    assert_eq!(review(&data).suggestions, [None, None]);
+    data.imports.pending[0].rows[1].choice = Choice::Skip;
+    assert_eq!(review(&data).suggestions, [Some(1), None]);
+    data.products[1].name = "Small rollz".into();
+    assert_eq!(review(&data).suggestions, [None, None]);
+    data.products[1].name = "Small  rolls".into();
+    assert_eq!(review(&data).suggestions, [None, None]);
+    data.products[1].name = "Small roll".into();
+    let result = review(&data);
+    assert_eq!(result.matches, [Match::Exact(2), Match::Skipped]);
+    assert_eq!(result.suggestions, [None, None]);
+}
+
+#[test]
+fn two_plausible_readings_for_different_products_require_a_choice() {
+    let mut data = workspace();
+    data.products[0].name = "Oat loaf".into();
+    let mut order = scan::tests::scanned_order();
+    order.lines[0].name = "Oatloaf".into();
+    order.lines[0].retry_name = "Large rolls".into();
+    data.imports.queue("fixture.pdf".into(), order).unwrap();
+    let draft = &data.imports.pending[0];
+    let review = draft.review_with(&data, Some(&mut SuggestionCache::default()));
+    assert_eq!(review.matches[0], Match::Missing);
+    assert_eq!(review.suggestions[0], None);
+}
+
+#[test]
+fn different_or_missing_pack_counts_need_a_manual_choice() {
+    let mut data = workspace();
+    let mut order = scan::tests::scanned_order();
+    order.lines[0].quantity = 3;
+    data.imports.queue("fixture.pdf".into(), order).unwrap();
+    let mut cache = SuggestionCache::default();
+    for (product, first, retry, expected) in [
+        (
+            "Plain rolls 4PK",
+            "Plain rolls 4P1<",
+            "Plain rolls 4PK",
+            Some(1),
+        ),
+        (
+            "Plain rolls 4PK",
+            "Plain rolls 6PK",
+            "Plain rolls 4PK",
+            None,
+        ),
+        ("Plain rolls 4PK", "Plain rolls 6PK", "", None),
+        ("Plain rolls 4PK", "Plain rolls PK", "", None),
+        ("Plain rolls", "Plain rolls 4PK", "Plain rolls", None),
+        (
+            "Plain rolls 4PK",
+            "Plain rolls 4x250g.",
+            "Plain rolls 4PK",
+            None,
+        ),
+        (
+            "Plain rolls 4PK",
+            "Plain rolls 4PK 250G",
+            "Plain rolls 4PK",
+            None,
+        ),
+        ("Plain rolls 4PK", "Plain roll 4PK", "Plain rolls 6PK", None),
+    ] {
+        data.products[0].name = product.into();
+        let row = &mut data.imports.pending[0].rows[0];
+        row.source.name = first.into();
+        row.source.retry_name = retry.into();
+        let review = data.imports.pending[0].review_with(&data, Some(&mut cache));
+        assert_eq!(review.matches[0], Match::Missing);
+        assert_eq!(
+            review.suggestions[0], expected,
+            "{product} / {first} / {retry}"
+        );
+    }
+}
+
+#[test]
+fn a_second_reading_survives_reopening_without_changing_the_source_or_saved_rules() {
+    let mut data = workspace();
+    let mut order = scan::tests::scanned_order();
+    order.lines[0].name = "Small".into();
+    order.lines[0].retry_name = "Small rolls".into();
+    order.lines[0].quantity = 2;
+    data.imports
+        .queue("fixture.pdf".into(), order.clone())
+        .unwrap();
+    order.lines[0].retry_name.clear();
+    assert!(
+        data.imports
+            .queue("fixture.pdf".into(), order.clone())
+            .is_err()
+    );
+    let mut storage = Storage::open(Path::new(":memory:")).unwrap();
+    storage.save(&data).unwrap();
+    let mut data = storage.load().unwrap().unwrap();
+    let draft = &data.imports.pending[0];
+    let mut cache = SuggestionCache::default();
+    let review = draft.review_with(&data, Some(&mut cache));
+    assert_eq!(draft.rows[0].source.name, "Small");
+    assert_eq!(review.matches[0], Match::Missing);
+    assert_eq!(review.suggestions[0], Some(1));
+    assert_eq!(draft.rows[0].ranked_products(&data.products)[0], 1);
+
+    // An explicit choice wins. Reusing the rule depends on the original name.
+    choose(&mut data, 1, 2, Scope::All);
+    data.imports.pending[0].rows[0].special_verified = true;
+    data.imports.pending[0].checked = true;
+    data.apply_import(0, false).unwrap();
+    assert_eq!(data.order(1, 2).quantity, 2);
+    order.lines[0].retry_name = "Small roll".into();
+    data.imports.queue("next.pdf".into(), order).unwrap();
+    let review = data.imports.pending[0].review_with(&data, Some(&mut cache));
+    assert_eq!(review.matches[0], Match::Saved(2));
+    assert_eq!(review.suggestions[0], None);
+}
+
+#[test]
 fn local_suggestions_and_reused_codes_never_assign_a_product() {
     let mut data = workspace();
     data.imports =

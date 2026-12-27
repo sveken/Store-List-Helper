@@ -12,6 +12,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use digits::Reading;
 pub use geometry::Area;
 use image::{GrayImage, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder, imageops};
+pub use labels::retry_names;
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 
@@ -228,6 +229,7 @@ fn scan(
             );
             result.lines.push(Line {
                 name: label.name,
+                retry_name: String::new(),
                 size: label.size,
                 code: label.code,
                 special: label.special,

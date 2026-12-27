@@ -4,13 +4,19 @@ mod review;
 pub mod scan;
 
 use crate::model::Workspace;
-pub use review::{Choice, Draft, Imports, Issue, Match, Review, Scope};
+pub use review::{
+    Choice, Draft, Imports, Issue, Match, ProductNames, Review, Scope, SuggestionCache,
+    product_names,
+};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
     pub name: String,
+    // A second reading is only a hint. Saved rules and duplicate detection use the original.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub retry_name: String,
     pub code: String,
     pub size: String,
     pub quantity: u32,
@@ -32,13 +38,21 @@ impl Line {
     pub fn valid(&self, pages: &[scan::Page]) -> bool {
         let source_ok = match &self.scan {
             Some(source) => source.valid(pages) && (!source.empty || self.quantity == 0),
-            None => self.quantity != 0 && !self.name.trim().is_empty(),
+            None => {
+                self.quantity != 0 && !self.name.trim().is_empty() && self.retry_name.is_empty()
+            }
         };
         self.quantity <= 9999
             && source_ok
-            && [&self.name, &self.code, &self.size, &self.location]
-                .iter()
-                .all(|s| s.len() <= 512 && !s.chars().any(char::is_control))
+            && [
+                &self.name,
+                &self.retry_name,
+                &self.code,
+                &self.size,
+                &self.location,
+            ]
+            .iter()
+            .all(|s| s.len() <= 512 && !s.chars().any(char::is_control))
     }
 
     pub fn blank(&self) -> bool {

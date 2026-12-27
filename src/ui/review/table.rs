@@ -259,18 +259,13 @@ impl Table {
         source.spacing_mut().item_spacing.y = 0.;
         source
             .add(egui::Label::new(caption(&details)).truncate())
-            .on_hover_text(details);
-        let suggested = review.suggestions[i].is_some();
+            .on_hover_text(super::source_hint(&details, &row.source.retry_name));
+        let suggestion = product.filter(|_| review.suggestions[i].is_some());
         let name = product.map(|p| p.name.as_str()).unwrap_or(if skip {
             "Skipped"
         } else {
             "Choose product…"
         });
-        let text = if suggested {
-            format!("Suggested   ·   {name}")
-        } else {
-            name.to_owned()
-        };
         let pick_rect = Rect::from_min_max(
             pos2(self.product, y - 16.0),
             pos2(self.status - 14.0, y + 16.0),
@@ -278,19 +273,19 @@ impl Table {
         result.pick = ui
             .place(
                 pick_rect,
-                Button::new(
-                    strong(&text, 14.0).color(if product.is_none() || suggested {
+                Button::new(strong(name, 14.0).color(
+                    if product.is_none() || suggestion.is_some() {
                         TEAL
                     } else {
                         INK
-                    }),
-                )
+                    },
+                ))
                 .truncate(),
             )
-            .on_hover_text(if suggested {
-                format!("{text}  ·  Click to review before using this match")
+            .on_hover_text(if suggestion.is_some() {
+                format!("{name}\nClick to review or change the suggestion")
             } else {
-                format!("{text}  ·  Change product")
+                format!("{name}  ·  Change product")
             })
             .clicked();
         let (label, color) = match (issue, review.matches[i]) {
@@ -309,16 +304,33 @@ impl Table {
                 },
                 TEAL,
             ),
+            (_, Match::Missing) if suggestion.is_some() => ("Suggested", TEAL),
             (_, Match::Missing) => ("Review", ERROR),
             (_, Match::Skipped) => ("Skipped", MUTED),
         };
         ui.painter().text(
-            pos2(self.status, y),
+            pos2(self.status, if suggestion.is_some() { y - 13. } else { y }),
             Align2::LEFT_CENTER,
             label,
             semibold(13.0),
             color,
         );
+        if let Some(product) = suggestion {
+            let button_rect =
+                Rect::from_center_size(pos2(self.status + 42., y + 10.), vec2(84., 30.));
+            if ui
+                .place(
+                    button_rect,
+                    Button::new(strong("Use once", 13.0).color(TEAL)).fill(TINT),
+                )
+                .on_hover_text(format!("Use {} for this line only", product.name))
+                .clicked()
+            {
+                row.choice = Choice::Product(product.id);
+                row.scope = Some(Scope::Once);
+                result.changed = true;
+            }
+        }
         if issue==Some(Issue::Special) && ui.place(cell(self.status+36.,101.),Button::new("Verify flag"))
             .on_hover_text("The Special mark was unclear. Check the source, set On special, then click here to confirm.")
             .clicked(){

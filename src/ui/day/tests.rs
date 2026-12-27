@@ -133,6 +133,7 @@ fn starting_from_output_resets_only_the_order_and_avoids_empty_history_records()
     let layout = Layout {
         fit: false,
         columns: ProductColumns::Two,
+        hide_page_totals: true,
     };
     storage.save_layout(1, layout).unwrap();
     let mut app = App::new(&Context::default(), data.clone(), storage);

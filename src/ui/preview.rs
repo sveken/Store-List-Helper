@@ -193,7 +193,10 @@ impl Preview {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.checkbox(&mut layout.fit, "Fit to one A4 page")
-                .on_hover_text("Shrink rows for this list. Turn off for up to 34 rows per column.");
+                .on_hover_text(format!(
+                    "Shrink rows for this list. Turn off for up to {} rows per column.",
+                    layout.normal_rows()
+                ));
             ui.separator();
             ui.label(caption("Product columns"));
             for (columns, label) in [
@@ -205,6 +208,11 @@ impl Preview {
                     layout.columns = columns;
                 }
             }
+            ui.add_space(6.0);
+            ui.checkbox(&mut layout.hide_page_totals, "Hide page totals")
+                .on_hover_text(
+                    "Remove the bottom totals from this list and its Excel tab. Saved for future days.",
+                );
         });
         (*layout != previous).then_some(previous)
     }

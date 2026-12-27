@@ -83,7 +83,7 @@ pub(super) fn parse_text(text: &str) -> Result<ParsedOrder, String> {
                 quantity,
                 special: false,
                 location: format!("Line {number}"),
-                scan: None,
+                ..Line::default()
             });
         }
     }

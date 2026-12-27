@@ -6,8 +6,8 @@ mod tests;
 
 use super::{App, Dialog, Editor, ReviewUi, Step, theme::*, window_handle};
 use crate::{
-    import::{self, Parsed, ParsedOrder},
-    model::Workspace,
+    import::{self, Parsed, ParsedOrder, ProductNames, product_names},
+    model::{Product, Workspace},
     winopen,
 };
 use eframe::egui::{self, Align, Context, Layout};
@@ -41,7 +41,12 @@ pub(super) struct Batch {
 }
 
 impl Batch {
-    fn read(paths: Vec<PathBuf>, tx: &mpsc::Sender<Update>, cancelled: &AtomicBool) -> Self {
+    fn read(
+        paths: Vec<PathBuf>,
+        mut catalogue: ProductNames,
+        tx: &mpsc::Sender<Update>,
+        cancelled: &AtomicBool,
+    ) -> Self {
         let mut batch = Self::default();
         let total = paths.len();
         let mut bytes = 0;
@@ -97,6 +102,29 @@ impl Batch {
                 Err(reason) => batch.errors.push(format!("{name} — {reason}")),
             }
         }
+        if bytes == 0 || cancelled.load(Ordering::Relaxed) {
+            return batch;
+        }
+        // A setup workbook can be selected after the scans in the same batch.
+        if let Some(template) = &batch.template {
+            catalogue = product_names(&template.products);
+        }
+        let progress = Update::Progress("Checking unmatched product names…".into());
+        if tx.send(progress).is_err() {
+            return batch;
+        }
+        for (_, order) in &mut batch.orders {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Err(reason) =
+                import::scan::retry_names(order, &catalogue, || cancelled.load(Ordering::Relaxed))
+            {
+                order.warnings.push(format!(
+                    "Could not finish rereading product names. Check the scan. {reason}"
+                ));
+            }
+        }
         batch
     }
 }
@@ -106,7 +134,7 @@ impl Inbox {
         self.loading.is_some()
     }
 
-    fn start(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+    fn start(&mut self, ctx: &Context, paths: Vec<PathBuf>, products: &[Product]) {
         if paths.is_empty() {
             return;
         }
@@ -124,10 +152,11 @@ impl Inbox {
         self.cancelled = Arc::default();
         let cancelled = self.cancelled.clone();
         let ctx = ctx.clone();
+        let catalogue = product_names(products);
         let worker = std::thread::Builder::new()
             .name("import".into())
             .spawn(move || {
-                let batch = Batch::read(paths, &tx, &cancelled);
+                let batch = Batch::read(paths, catalogue, &tx, &cancelled);
                 if tx.send(Update::Finished(Box::new(batch))).is_ok() {
                     ctx.request_repaint();
                 }
@@ -145,7 +174,7 @@ impl App {
     pub(super) fn browse(&mut self, ctx: &Context, frame: &eframe::Frame) {
         self.step = Step::Import;
         match window_handle(frame).and_then(winopen::files) {
-            Ok(paths) => self.inbox.start(ctx, paths),
+            Ok(paths) => self.inbox.start(ctx, paths, &self.data.products),
             Err(error) => self.inbox.errors.push(error),
         }
     }
@@ -165,7 +194,7 @@ impl App {
                     file.path
                 })
                 .collect();
-            self.inbox.start(ctx, paths);
+            self.inbox.start(ctx, paths, &self.data.products);
         }
         let Some(rx) = &self.inbox.loading else {
             return;

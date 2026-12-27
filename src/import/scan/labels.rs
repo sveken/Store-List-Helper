@@ -1,4 +1,9 @@
-use super::{grid::Grid, native::PrintedText};
+use super::{
+    ParsedOrder,
+    grid::Grid,
+    native::{PrintedText, Runtime},
+};
+use crate::import::{ProductNames, normalized};
 use image::{GrayImage, Luma, imageops};
 
 #[derive(Default)]
@@ -93,4 +98,75 @@ pub fn read(grid: &Grid, ocr: &PrintedText) -> Result<Vec<Label>, String> {
         }
     }
     Ok(result)
+}
+
+/// Once the batch's catalogue is known, reread just the unmatched, marked
+/// product cells. The review pages are already straightened and in row order.
+pub fn retry_names(
+    order: &mut ParsedOrder,
+    catalogue: &ProductNames,
+    cancelled: impl Fn() -> bool,
+) -> Result<(), String> {
+    let mut cells = order
+        .lines
+        .iter_mut()
+        .filter_map(|line| {
+            let scan = line.scan.as_ref()?;
+            let name = normalized(&line.name);
+            (!scan.empty && !matches!(catalogue.get(&name), Some(Some(_)))).then_some((
+                scan,
+                name,
+                &mut line.retry_name,
+            ))
+        })
+        .peekable();
+    if cells.peek().is_none() || cancelled() {
+        return Ok(());
+    }
+
+    let _runtime = Runtime::init()?;
+    let ocr = PrintedText::english()?;
+    let mut current = None;
+    let mut pixels = GrayImage::default();
+    for (scan, original, retry) in cells {
+        if cancelled() {
+            break;
+        }
+        if current != Some(scan.page) {
+            pixels = order
+                .pages
+                .get(scan.page)
+                .ok_or("Missing scan page.")?
+                .decode()?;
+            current = Some(scan.page);
+        }
+        let crop = scan.product.crop(&pixels, 4, 3);
+        let words = ocr
+            .words(&isolated_label(&crop))
+            .map_err(|e| e.to_string())?;
+        let text = words
+            .into_iter()
+            .map(|w| w.text)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.len() <= 512 && !text.chars().any(char::is_control) && normalized(&text) != original
+        {
+            *retry = text;
+        }
+    }
+    Ok(())
+}
+
+// Padding isolates the words from nearby rows. A light threshold restores
+// faint strokes, but can also join letters, so keep the first reading too.
+fn isolated_label(crop: &GrayImage) -> GrayImage {
+    const H: u32 = 48;
+    let w = ((crop.width() * H + crop.height() / 2) / crop.height()).clamp(1, 900);
+    let mut text = imageops::resize(crop, w, H, imageops::FilterType::Triangle);
+    for pixel in text.pixels_mut() {
+        pixel[0] = if pixel[0] < 210 { 0 } else { 255 };
+    }
+    let mut image = GrayImage::from_pixel(w + GAP, H + 24, Luma([255]));
+    imageops::replace(&mut image, &text, i64::from(GAP / 2), 12);
+    image
 }

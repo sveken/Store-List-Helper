@@ -131,7 +131,8 @@ impl List {
 
     pub fn report(&self, data: &Workspace, options: &PrintOptions) -> Report {
         let Selection { products, stores } = options.select(data, self);
-        let pagination = self.pagination(options, products.len(), stores.len());
+        let layout = options.layouts.get(self.id);
+        let pagination = self.pagination(layout, products.len(), stores.len());
         let mut pages = Vec::with_capacity(pagination.pages);
         for stores in stores.chunks(pagination.stores) {
             for rows in products.chunks(pagination.rows * pagination.columns) {
@@ -139,7 +140,7 @@ impl List {
                     commands: Vec::new(),
                 };
                 page.heading(self, data);
-                page.table(self, data, rows, stores, pagination.columns);
+                page.table(self, data, rows, stores, pagination.columns, layout);
                 page.footer(self, pages.len() + 1, pagination.pages);
                 pages.push(page);
             }

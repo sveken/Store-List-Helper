@@ -19,10 +19,10 @@ pub(in crate::ui) struct Picker {
 }
 
 impl Picker {
-    pub fn new(data: &Workspace, file: usize, row: usize) -> Self {
+    pub fn new(data: &Workspace, file: usize, row: usize, suggested: Option<i64>) -> Self {
         let draft = &data.imports.pending[file];
         let source = &draft.rows[row];
-        let suggested = data.imports.suggestion(&source.source);
+        let suggested = suggested.or_else(|| data.imports.suggestion(&source.source));
         let mut ranked = source.ranked_products(&data.products);
         ranked.sort_by_key(|id| Some(*id) != suggested);
         Self {
@@ -66,7 +66,7 @@ impl Picker {
                     .join("   ·   ");
                 if !details.is_empty() {
                     ui.add(egui::Label::new(strong(&details, 16.0).color(TEAL)).truncate())
-                        .on_hover_text(&details);
+                        .on_hover_text(super::source_hint(&details, &row.source.retry_name));
                 }
                 ui.horizontal(|ui| {
                     ui.label(caption("Use this match"));

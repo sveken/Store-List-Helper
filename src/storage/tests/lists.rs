@@ -66,21 +66,24 @@ fn v4_backup_and_upgrade_keep_orders_reviews_history_and_all_three_layouts() {
             layouts.get(1),
             Layout {
                 fit: true,
-                columns: ProductColumns::Two
+                columns: ProductColumns::Two,
+                hide_page_totals: false,
             }
         );
         assert_eq!(
             layouts.get(2),
             Layout {
                 fit: false,
-                columns: ProductColumns::One
+                columns: ProductColumns::One,
+                hide_page_totals: false,
             }
         );
         assert_eq!(
             layouts.get(3),
             Layout {
                 fit: false,
-                columns: ProductColumns::Auto
+                columns: ProductColumns::Auto,
+                hide_page_totals: false,
             }
         );
         db.save(&Workspace::default()).unwrap();
@@ -111,6 +114,7 @@ fn named_lists_round_trip_through_renames_history_and_backup_restore() {
     let choice = Layout {
         fit: false,
         columns: ProductColumns::Two,
+        hide_page_totals: true,
     };
     {
         let mut db = Storage::open(&path).unwrap();

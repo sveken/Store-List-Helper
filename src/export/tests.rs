@@ -220,6 +220,32 @@ fn automatic_reports_read_down_then_across_with_one_set_of_totals() {
 }
 
 #[test]
+fn hiding_bottom_totals_only_changes_the_selected_report_tabs() {
+    let data = large_catalogue();
+    let mut options = PrintOptions::default();
+    options.layouts.get_mut(3).hide_page_totals = true;
+    options.layouts.get_mut(2).hide_page_totals = true;
+    let bytes = workbook::build(&data, &options).unwrap();
+    let mut book = Xlsx::new(Cursor::new(&bytes)).unwrap();
+
+    let master = book.worksheet_range("Master List").unwrap();
+    assert_eq!(master.height(), 42);
+    assert_eq!(master[(41, 5)], "Item 82");
+    assert_eq!(master[(41, 8)], 9.0);
+    let back = book.worksheet_range("Backroom List").unwrap();
+    assert_eq!(back.height(), 56);
+    assert_eq!(back[(55, 6)], 11.0);
+
+    let inside = book.worksheet_range("Inside List").unwrap();
+    assert_eq!(inside[(42, 6)], 13.0);
+    let store = book.worksheet_range("Store 6").unwrap();
+    assert_eq!(store[(138, 3)], 24.0);
+    let restored = reimport(&bytes, "hidden-totals").unwrap();
+    assert_eq!(restored.products, data.products);
+    assert_eq!(restored.lists, data.lists);
+}
+
+#[test]
 fn fit_and_column_overrides_apply_to_each_report_independently() {
     let bytes = workbook::build(&large_catalogue(), &layout_overrides()).unwrap();
     let mut book = Xlsx::new(Cursor::new(bytes)).unwrap();

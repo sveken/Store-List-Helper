@@ -81,6 +81,7 @@ struct SheetLayout {
     second_product: Option<u16>,
     pages_wide: u16,
     pages_tall: u16,
+    show_totals: bool,
 }
 
 impl SheetLayout {
@@ -90,6 +91,7 @@ impl SheetLayout {
             second_product: None,
             pages_wide: 1,
             pages_tall: 0,
+            show_totals: true,
         }
     }
 
@@ -101,7 +103,8 @@ impl SheetLayout {
     ) -> Self {
         let products = selection.products.len();
         let stores = selection.stores.len();
-        let plan = list.pagination(options, products, stores);
+        let layout = options.layouts.get(list.id);
+        let plan = list.pagination(layout, products, stores);
         let pages_wide = stores.div_ceil(plan.stores);
         // Excel can only repeat the leftmost Product column across horizontal breaks.
         // Leave one blank column between blocks when both fit side by side.
@@ -115,11 +118,12 @@ impl SheetLayout {
             rows,
             second_product: split.then_some(labels as u16 + 2),
             pages_wide: pages_wide as u16,
-            pages_tall: if options.layouts.get(list.id).fit {
+            pages_tall: if layout.fit {
                 rows.div_ceil(plan.rows) as u16
             } else {
                 0
             },
+            show_totals: !layout.hide_page_totals,
         }
     }
 
@@ -244,6 +248,9 @@ fn body() -> Format {
 }
 
 fn totals(sheet: &mut Worksheet, layout: SheetLayout, values: &[u64]) -> Result<(), XlsxError> {
+    if !layout.show_totals {
+        return Ok(());
+    }
     // Keep both Product columns blank on the totals row for template import.
     let row = layout.rows as u32 + 1;
     let mut style = body()

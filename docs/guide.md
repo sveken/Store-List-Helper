@@ -43,9 +43,11 @@ Choose a store for each file. A filename can suggest a store. The delivery
 label is shared across stores in the current run.
 
 Use **Needs review** to find missing products, conflicting matches and
-unreadable quantities. Click a product to search, change the match or add a
-catalogue entry. When picking a product, choose the scope **before** clicking
-its name.
+unreadable quantities. If the app suggests a product, check the name and pack
+size, then click **Use once** to accept it for that line. Suggestions need
+your confirmation. Click the product name to search, choose another product,
+add a catalogue entry or remember the match. Choose the scope **before**
+clicking a name in the picker.
 
 | Choice | When the match is used |
 | --- | --- |
@@ -55,15 +57,17 @@ its name.
 
 The app saves rules when you **Apply store order**. Reuse requires the same
 incoming name, code and size, ignoring case and extra spaces. A reused code
-alone never assigns a product. Exact names can fill automatically. A
-**Suggested** name is only a candidate until you choose it. Use **Catalogue →
-Saved matches** to change or forget a rule. Check the pack size when a supplier
-renames a product.
+alone never assigns a product. Exact names can fill automatically. Use
+**Catalogue → Saved matches** to change or forget a rule.
 
 - Excel cells and email line numbers appear beside the source item. For
   scans, compare the original item, Special field when present, and Order
   cell with the proposed values. Click a crop or **View source** to zoom.
   Click an outlined Order cell on the page to return to its row.
+- When importing a scan, the app rereads individual product names on marked
+  lines without an exact catalogue name. Hover over the source text to see
+  a different second reading when available. Saved rules still use the
+  original reading.
 - **OCR can be wrong, including on clear-looking writing.** Check every
   quantity and name. Enter a number for each question mark or choose
   **Skip**. Inspect **Blanks & dashes** for missed marks. Uncheck Skip to
@@ -116,19 +120,22 @@ delivery label and store totals. Click a store to edit its order.
 
 In the original Excel template, **Master** totals **Inside** quantities
 across stores and **Backroom** includes a **Short** column. You can change
-all three lists. Packing lists mark specials with an S. Totals at the
-bottom cover the entire printed page.
+all three lists. Packing lists mark specials with an S.
 
 - Select a tab or choose a list from the menu. Set **Fit to one A4 page**
   and **Product columns**.
   The default, **Auto**, uses one or two columns based on the visible
   products and stores. Read down the left column, then down the right.
-  The store totals below a split grid show the full names. The app saves
-  the layout of each list separately and uses it for reprints.
+  Page totals cover both columns. If a packing list abbreviates store
+  names, a key below the grid shows the full names.
+- Tick **Hide page totals** to remove the totals row from this list’s
+  printouts and Excel report tab. Product totals stay visible. The app
+  remembers each list’s layout across restarts and **New day** and
+  uses it for reprints from History.
 - Click **Enlarge** to check the type size. Clear **Fit to one A4 page**
-  for up to 34 rows per product column and six stores per page. Very long
-  or wide lists continue on extra pages even with fitting on. Check the
-  page count before printing.
+  for up to 34 rows per product column (35 with page totals hidden) and
+  six stores per page. Very long or wide lists continue on extra pages
+  even with fitting on. Check the page count before printing.
 - **Hide unordered products** and **Hide empty stores** apply to all
   lists. Choose **Print lists** (Ctrl+P), select the lists and choose a
   Windows printer. For a PDF, choose **Microsoft Print to PDF**.

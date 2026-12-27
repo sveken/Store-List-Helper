@@ -28,7 +28,7 @@ fn reads_only_the_decoded_plain_text_alternative() {
             quantity: 3,
             special: false,
             location: "Line 3".into(),
-            scan: None,
+            ..Line::default()
         }]
     );
     assert!(order.warnings.is_empty());

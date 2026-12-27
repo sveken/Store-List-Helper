@@ -55,6 +55,7 @@ fn v3_upgrade_and_layout_changes_leave_orders_and_history_intact() {
     let choice = Layout {
         fit: false,
         columns: ProductColumns::Two,
+        hide_page_totals: true,
     };
     {
         let db = Storage::open(&path).unwrap();

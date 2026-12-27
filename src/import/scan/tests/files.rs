@@ -82,7 +82,7 @@ fn form() -> Vec<u8> {
 #[ignore = "requires the local Windows PDF reader and English OCR"]
 fn windows_pdf_image_and_text_order() {
     let bytes = form();
-    let result = pdf(&bytes, &mut |_, _| Ok(())).unwrap();
+    let mut result = pdf(&bytes, &mut |_, _| Ok(())).unwrap();
     assert_eq!(result.pages.len(), 1);
     assert_eq!(result.lines.len(), 19);
     let first = &result.lines[0];
@@ -90,6 +90,16 @@ fn windows_pdf_image_and_text_order() {
     assert_eq!(first.name.to_ascii_lowercase(), "rye loaf");
     assert!(first.special);
     assert!(result.lines.iter().skip(1).all(Line::blank));
+    // Simulate a partial first reading and exercise the real isolated-cell OCR.
+    result.lines[0].name = "Rye".into();
+    let catalogue = crate::import::product_names(&crate::sample::workspace().products);
+    let mut expected = result.clone();
+    retry_names(&mut result, &catalogue, || false).unwrap();
+    assert_eq!(result.lines[0].retry_name.to_lowercase(), "rye loaf");
+    expected.lines[0]
+        .retry_name
+        .clone_from(&result.lines[0].retry_name);
+    assert!(result == expected);
     let mut png = Cursor::new(Vec::new());
     result.pages[0]
         .decode()
@@ -108,6 +118,12 @@ fn windows_pdf_image_and_text_order() {
     assert_eq!(parsed.lines[0].quantity, 3);
     assert!(parsed.lines[0].scan.is_none());
     assert_eq!(parsed.pages.len(), 1);
+    let mut damaged = result;
+    damaged.pages[0].jpeg = "damaged".into();
+    damaged.lines[0].retry_name.clear();
+    let before = damaged.clone();
+    assert!(retry_names(&mut damaged, &catalogue, || false).is_err());
+    assert!(damaged == before);
     assert!(pdf(b"not a valid document", &mut |_, _| Ok(())).is_err());
     assert_eq!(
         pdf(&bytes, &mut |_, _| Err("cancelled".into())).unwrap_err(),

@@ -1,10 +1,26 @@
 mod rules;
+mod suggestions;
 use super::{Line, ParsedOrder, normalized, scan};
 use crate::model::{Order, Product, Workspace};
 pub use rules::Scope;
 use rules::{Alias, Suggestion};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+pub use suggestions::SuggestionCache;
+
+pub type ProductNames = HashMap<String, Option<i64>>;
+
+pub fn product_names(products: &[Product]) -> ProductNames {
+    let mut names = ProductNames::new();
+    for product in products {
+        // Whitespace can collapse two different catalogue entries into one name.
+        names
+            .entry(normalized(&product.name))
+            .and_modify(|id| *id = None)
+            .or_insert(Some(product.id));
+    }
+    names
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,13 +159,15 @@ impl Draft {
     }
 
     pub fn review(&self, data: &Workspace) -> Review {
-        let mut names = HashMap::new();
-        for product in &data.products {
-            // Whitespace can collapse two different catalogue entries into one name.
-            names
-                .entry(normalized(&product.name))
-                .and_modify(|id| *id = None)
-                .or_insert(Some(product.id));
+        self.review_with(data, None)
+    }
+
+    // Only Scan & fix needs spelling suggestions. Queue counts and applying
+    // an order depend exclusively on confirmed, exact or saved matches.
+    pub fn review_with(&self, data: &Workspace, mut cache: Option<&mut SuggestionCache>) -> Review {
+        let names = product_names(&data.products);
+        if let Some(cache) = &mut cache {
+            cache.refresh(&names);
         }
         let saved: HashMap<_, _> = data
             .imports
@@ -207,14 +225,17 @@ impl Draft {
             {
                 duplicates.insert(id);
             }
-            review.suggestions.push(if matched == Match::Missing {
-                data.imports.suggestion(&row.source)
-            } else {
-                None
-            });
             review.matches.push(matched);
         }
         for (index, (row, &matched)) in self.rows.iter().zip(&review.matches).enumerate() {
+            review.suggestions.push(if matched == Match::Missing {
+                data.imports
+                    .suggestion(&row.source)
+                    .or_else(|| cache.as_mut()?.suggest(&row.source))
+                    .filter(|id| !seen.contains(id))
+            } else {
+                None
+            });
             let issue = if matched == Match::Skipped {
                 review.skipped += 1;
                 None
@@ -273,16 +294,19 @@ impl Row {
         number.parse().ok().filter(|n| (1..=9999).contains(n))
     }
 
-    // Similarity only changes the order of the choices in the picker.
+    // Weak matches remain available through the picker.
     pub fn ranked_products(&self, products: &[Product]) -> Vec<i64> {
         let query = normalized(&self.source.name);
+        let retry = normalized(&self.source.retry_name);
         let mut ranked: Vec<_> = products
             .iter()
             .map(|p| {
-                (
-                    strsim::normalized_levenshtein(&query, &normalized(&p.name)),
-                    p.id,
-                )
+                let name = normalized(&p.name);
+                let mut score = strsim::normalized_levenshtein(&query, &name);
+                if !retry.is_empty() {
+                    score = score.max(strsim::normalized_levenshtein(&retry, &name));
+                }
+                (score, p.id)
             })
             .collect();
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0));

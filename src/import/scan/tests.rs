@@ -147,6 +147,19 @@ pub(crate) fn scanned_order() -> ParsedOrder {
 }
 
 #[test]
+fn rereading_skips_blanks_exact_names_and_cancelled_imports() {
+    let mut order = scanned_order();
+    let names = crate::import::ProductNames::from([("rye loaf".into(), Some(7))]);
+    order.lines[0].name = "RYE   Loaf".into();
+    // Decoding this page would fail if either cell reached the OCR step.
+    order.pages[0].jpeg = "damaged".into();
+    let before = order.clone();
+    retry_names(&mut order, &names, || false).unwrap();
+    retry_names(&mut order, &Default::default(), || true).unwrap();
+    assert_eq!(order, before);
+}
+
+#[test]
 fn unclear_scan_requires_quantity_special_and_overall_checks_after_reopen() {
     let mut storage = Storage::open(Path::new(":memory:")).unwrap();
     let mut data = sample::workspace();

@@ -1,7 +1,4 @@
-use super::{
-    Align, LEFT, List, Page, Product, Rect, Store, WIDTH, Workspace, layout::NORMAL_ROWS,
-    store_codes,
-};
+use super::{Align, LEFT, Layout, List, Page, Product, Rect, Store, WIDTH, Workspace, store_codes};
 use crate::model::TotalColumn;
 
 const TOP: i32 = 297;
@@ -87,6 +84,7 @@ impl Page {
         products: &[&Product],
         stores: &[&Store],
         columns: usize,
+        layout: Layout,
     ) {
         let split = columns == 2 && products.len() > 1;
         let mut labels = if list.is_totals() {
@@ -110,14 +108,20 @@ impl Page {
             (WIDTH, (WIDTH - labels.len() as i32 * 300).max(660))
         };
         let lines = products.len().div_ceil(columns);
-        let summary = if split {
-            TOTAL_GAP + TOTAL_HEAD + ROW
-        } else {
-            ROW
-        };
-        let repeat = !list.is_totals() && lines > NORMAL_ROWS;
+        // Keep the store key when a split grid uses abbreviated headings.
+        let show_totals = !layout.hide_page_totals;
+        let abbreviated = !list.is_totals()
+            && labels
+                .iter()
+                .zip(stores)
+                .any(|(code, store)| !code.eq_ignore_ascii_case(&store.name));
+        let show_key = split && (show_totals || abbreviated);
+        let key_height = if show_key { TOTAL_GAP + TOTAL_HEAD } else { 0 };
+        let total_height = if show_totals { ROW } else { 0 };
+        let repeat = !list.is_totals() && lines > layout.normal_rows();
         let extra = if repeat { REPEATED_HEAD } else { 0 };
-        let row = ROW.min((BOTTOM - BODY - summary - extra) / lines as i32);
+        let available = BOTTOM - BODY - key_height - total_height - extra;
+        let row = ROW.min(available / lines as i32);
         let font = (row * 7 / 10).min(37);
         for (side, rows) in products.chunks(lines).enumerate() {
             let left = LEFT + side as i32 * (width + GUTTER);
@@ -171,14 +175,12 @@ impl Page {
             grid.rules(self, TOP, y);
             self.fill(grid.band(TOP, 4), 26);
             self.fill(grid.band(y - 2, 2), 52);
-            if !split {
+            if !split && show_totals {
                 self.totals(&grid, y, &totals);
             }
         }
 
-        if split {
-            // One combined total for the whole page. The full names also serve
-            // as a key for the narrow headings above, including similar names.
+        if show_key {
             if !list.is_totals() {
                 labels = labels
                     .iter()
@@ -198,8 +200,12 @@ impl Page {
             for (i, label) in labels.iter().enumerate() {
                 self.text(grid.cell(i, y, TOTAL_HEAD), label, 29, true, Align::Center);
             }
-            self.totals(&grid, y + TOTAL_HEAD, &totals);
-            grid.rules(self, y, y + TOTAL_HEAD + ROW);
+            if show_totals {
+                self.totals(&grid, y + TOTAL_HEAD, &totals);
+            } else {
+                self.text(grid.label(y, TOTAL_HEAD), "Stores", 29, true, Align::Left);
+            }
+            grid.rules(self, y, y + TOTAL_HEAD + total_height);
         }
     }
 
