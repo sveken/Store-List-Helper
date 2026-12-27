@@ -247,7 +247,7 @@ fn scan(
     }
     result
         .warnings
-        .push("OCR estimates only. Check names, Order, specials and skipped cells.".into());
+        .push("Scan estimates only. Check names, quantities, specials and skipped lines.".into());
     if continued {
         result
             .warnings

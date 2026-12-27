@@ -64,11 +64,13 @@ impl ReviewUi {
                 .filter(|(i, _)| draft.rows[*i].choice != Choice::Skip)
                 .map(|(i, _)| quantity_id(selected, *i)),
         );
-        let footer = if self.error.is_some() || self.photos.error().is_some() {
-            123.0
-        } else {
-            91.0
-        };
+        // Navigation, separator and two lines of totals beside the final actions.
+        let footer = 104.0
+            + if self.footer_error().is_some() {
+                32.0
+            } else {
+                0.0
+            };
         ScrollArea::vertical()
             .id_salt(("scan", selected, self.filter as u8, &query))
             .auto_shrink([false, false])

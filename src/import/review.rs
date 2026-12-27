@@ -264,11 +264,12 @@ impl Draft {
         review
     }
 
+    pub fn ready_for_check(&self, review: &Review) -> bool {
+        self.store.is_some() && review.todo() == 0 && review.skipped < self.rows.len()
+    }
+
     pub fn can_apply(&self, review: &Review) -> bool {
-        self.store.is_some()
-            && review.todo() == 0
-            && review.skipped < self.rows.len()
-            && (!self.requires_check() || self.checked)
+        self.ready_for_check(review) && (!self.requires_check() || self.checked)
     }
 
     pub fn suggested_store(&self, data: &Workspace) -> Option<i64> {

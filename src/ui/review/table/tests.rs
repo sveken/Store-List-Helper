@@ -7,6 +7,8 @@ use crate::{
 use egui::{Context, Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Shape};
 use std::path::Path;
 
+mod workflow;
+
 fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(920., 570.))),

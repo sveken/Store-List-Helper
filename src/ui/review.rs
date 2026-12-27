@@ -1,3 +1,4 @@
+mod footer;
 mod photos;
 mod picker;
 mod table;
@@ -5,15 +6,17 @@ pub(in crate::ui) use photos::Viewer;
 pub(in crate::ui) use picker::Picker;
 
 use super::{App, Dialog, Step, dialogs, theme::*};
-use crate::import::{Choice, Draft, Scope, SuggestionCache};
+use crate::import::{Choice, Draft, SuggestionCache};
 use crate::model::Store;
-use eframe::egui::{Align, ComboBox, Context, Layout, TextEdit, Ui};
+use eframe::egui::{Align, ComboBox, Context, Frame, Layout, Margin, TextEdit, Ui};
 
 #[derive(Default)]
 pub(super) struct ReviewUi {
     index: usize,
     filter: Filter,
     search: String,
+    // Distinguish an edit clearing the check from the user unticking it.
+    was_checked: bool,
     error: Option<String>,
     photos: photos::Photos,
     suggestions: SuggestionCache,
@@ -90,8 +93,8 @@ impl App {
             }
             let draft = &self.data.imports.pending[selected];
             let hint = draft.suggested_store(&self.data);
-            let review = draft.review_with(&self.data, Some(&mut self.review.suggestions));
             let draft = &mut self.data.imports.pending[selected];
+            self.review.was_checked |= draft.checked;
             let scanned = draft.rows.iter().any(|r| r.source.scan.is_some());
             let source_count = draft.source_count();
             ui.horizontal(|ui| {
@@ -108,21 +111,18 @@ impl App {
                     )));
                 });
             });
-            if draft.requires_check() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(ERROR, draft.warnings.join("  "));
-                    changed |= ui
-                        .checkbox(
-                            &mut draft.checked,
-                            if scanned {
-                                "Checked against scan"
-                            } else {
-                                "I’ve checked this"
-                            },
-                        )
-                        .changed();
-                });
+            if !draft.warnings.is_empty() {
+                Frame::new()
+                    .fill(WARNING_BG)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.colored_label(AMBER, draft.warnings.join("  "));
+                    });
             }
+            let draft = &self.data.imports.pending[selected];
+            let review = draft.review_with(&self.data, Some(&mut self.review.suggestions));
             let todo = review.todo();
             ui.horizontal(|ui| {
                 for (label, filter) in [
@@ -162,68 +162,12 @@ impl App {
                     );
                 });
             });
+            let draft = &mut self.data.imports.pending[selected];
             let (pick, table_changed) = self.review.table(ui, draft, &review, &self.data.products);
             changed |= table_changed;
             if table_changed && !draft.pages.is_empty() {
                 draft.checked = false;
             }
-            if let Some(message) = self
-                .review
-                .error
-                .as_deref()
-                .or_else(|| self.review.photos.error())
-            {
-                ui.colored_label(ERROR, message);
-            }
-            ui.horizontal(|ui| {
-                let remember = draft
-                    .rows
-                    .iter()
-                    .filter(|r| draft.scope(r) != Scope::Once)
-                    .count();
-                if remember > 0 {
-                    ui.label(caption(format!("Save {remember} matches on Apply")).color(TEAL));
-                } else {
-                    ui.label(caption("Click a product to change or remember a match."));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(caption(format!(
-                        "{} regular   /   {} on special   /   {} skipped",
-                        review.regular,
-                        review.special,
-                        draft
-                            .rows
-                            .iter()
-                            .filter(|r| r.choice == Choice::Skip && !r.source.blank())
-                            .count()
-                    )));
-                    ui.label(strong(pack_count(review.regular + review.special), 16.0));
-                });
-            });
-            let can_apply = draft.can_apply(&review)
-                && self.save_error.is_none()
-                && self.review.photos.error().is_none()
-                && !changed;
-            let mut apply = false;
-            ui.horizontal(|ui| {
-                if ui.button("Back to import").clicked() {
-                    self.step = Step::Import;
-                }
-                if draft.store.is_none() {
-                    ui.colored_label(ERROR, "Choose a store to continue.");
-                } else if todo > 0 {
-                    ui.colored_label(ERROR, format!("Still to review  ·  {}", line_count(todo)));
-                } else if review.skipped == draft.rows.len() {
-                    ui.colored_label(ERROR, "All lines skipped. Remove this file in Import.");
-                } else if draft.requires_check() && !draft.checked {
-                    ui.colored_label(ERROR, "Check the warning above.");
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    apply = ui
-                        .add_enabled(can_apply, primary("Apply store order"))
-                        .clicked();
-                });
-            });
             if let Some(page) = self.review.open_page.take() {
                 self.dialog = Some(Dialog::Scan(page));
             } else if let Some(i) = pick {
@@ -234,14 +178,7 @@ impl App {
                     review.suggestions[i],
                 )));
             }
-            if apply {
-                let store = self.data.imports.pending[selected].store.unwrap();
-                if self.data.store_has_orders(store) {
-                    self.dialog = Some(Dialog::Replace(selected));
-                } else {
-                    changed = self.apply(selected, false);
-                }
-            }
+            self.review_footer(ui, &review, scanned, &mut changed);
             if changed {
                 self.save(ui.ctx());
             }

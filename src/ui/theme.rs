@@ -11,6 +11,8 @@ pub const CANVAS: Color32 = Color32::from_rgb(239, 243, 247);
 pub const TEAL: Color32 = Color32::from_rgb(0, 105, 97);
 pub const TINT: Color32 = Color32::from_rgb(222, 244, 239);
 pub const WHITE: Color32 = Color32::WHITE;
+pub const AMBER: Color32 = Color32::from_rgb(130, 80, 13);
+pub const WARNING_BG: Color32 = Color32::from_rgb(255, 247, 231);
 pub const ERROR: Color32 = Color32::from_rgb(166, 43, 31);
 
 pub fn configure(ctx: &Context) {

@@ -43,11 +43,14 @@ Choose a store for each file. A filename can suggest a store. The delivery
 label is shared across stores in the current run.
 
 Use **Needs review** to find missing products, conflicting matches and
-unreadable quantities. If the app suggests a product, check the name and pack
-size, then click **Use once** to accept it for that line. Suggestions need
-your confirmation. Click the product name to search, choose another product,
-add a catalogue entry or remember the match. Choose the scope **before**
-clicking a name in the picker.
+unreadable quantities. Click the count beside **Back to import** to clear
+the search and jump to the first unresolved line.
+
+If the app suggests a product, check the name and pack size, then click
+**Use once** to accept it for that line. Suggestions need your confirmation.
+Click the product name to search, choose another product, add a catalogue
+entry or remember the match. Choose the scope **before** clicking a name
+in the picker.
 
 | Choice | When the match is used |
 | --- | --- |
@@ -55,7 +58,7 @@ clicking a name in the picker.
 | **This store** | Future orders for the store you assign to this file. |
 | **All stores** | Future orders for any store. A store-specific rule takes priority. |
 
-The app saves rules when you **Apply store order**. Reuse requires the same
+The app saves rules when you apply or replace the order. Reuse requires the same
 incoming name, code and size, ignoring case and extra spaces. A reused code
 alone never assigns a product. Exact names can fill automatically. Use
 **Catalogue → Saved matches** to change or forget a rule.
@@ -82,9 +85,15 @@ alone never assigns a product. Exact names can fill automatically. Use
   line, choose **Skip**. For duplicate products, choose separate products
   or verify the combined quantity before entering it once and skipping the
   other line.
-- Resolve warnings and confirm the scan check. Applying replaces that store's
-  whole order. Replacement of an existing order needs confirmation. Finish
-  or remove all waiting files before printing.
+- Check the store and totals at the bottom. They cover the entire order,
+  even when a search or filter hides lines. The original estimate stays
+  at the top. Skipped lines exclude blank scan cells.
+- Review any warnings. For scans, tick **Checked against scan** beside
+  **Apply store order**. Editing a scanned line or changing stores clears
+  the tick. Check the order again before applying.
+- If the store already has an order, **Replace store order…** asks you to
+  confirm before replacing the entire order, including manual changes.
+  Finish or remove all waiting files before printing.
 
 Once the queue is empty, use the order sheet for phone orders, additional
 products or final adjustments. A blank or zero clears a manual quantity.

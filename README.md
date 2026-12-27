@@ -31,8 +31,9 @@ totals sheet. The app counts each product once per totals sheet.
    or image files](docs/guide.md#input-formats), paste text with `Ctrl+V` or
    enter quantities manually.
 2. In **Scan & fix**, select the store and check products, quantities and
-   specials against the original. **Apply store order** replaces the entire
-   order for that store.
+   specials against the original. Review the totals and tick any required
+   check before choosing **Apply store order**. If an order already exists,
+   **Replace store order…** asks you to confirm the full replacement.
 3. Use **Print & output** to preview, print or export the lists.
 
 **New day** saves the current orders in **History** and keeps your catalogue.
