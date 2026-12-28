@@ -197,6 +197,8 @@ impl App {
                     }
                     ui.add(
                         TextEdit::singleline(&mut self.review.search)
+                            // Keep focus when the Clear button appears or disappears.
+                            .id_salt("review search")
                             .desired_width(ui.available_width().clamp(115., 225.))
                             .hint_text("Search name or code"),
                     );

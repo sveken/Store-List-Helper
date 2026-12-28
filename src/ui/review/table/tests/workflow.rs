@@ -255,7 +255,10 @@ fn clicking_the_review_count_reveals_issues_hidden_by_search() {
     click_label(&ctx, &mut app, "Checked against scan");
     assert!(!app.data.imports.pending[0].checked);
     click_label(&ctx, &mut app, "Search name or code");
-    frame(&ctx, &mut app, vec![Event::Text("oat".into())]);
+    for letter in ["o", "a", "t"] {
+        frame(&ctx, &mut app, vec![Event::Text(letter.into())]);
+    }
+    assert_eq!(app.review.search, "oat");
     let output = frame(&ctx, &mut app, vec![]);
     text_rect(&output, "No items match this filter.");
     let count = text_rect(&output, "1 line still needs review");
