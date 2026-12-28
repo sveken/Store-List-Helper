@@ -6,7 +6,9 @@ pub use layout::{Layout, Layouts, Pagination, ProductColumns};
 
 use std::collections::HashSet;
 
-use crate::model::{List, ListKind, Product, Store, Workspace};
+use crate::model::{List, ListKind, MarkerStyle, Product, Store, Workspace};
+
+pub const SPECIAL_YELLOW: [u8; 3] = [255, 239, 102];
 
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -29,16 +31,26 @@ pub enum Align {
 }
 
 #[derive(Clone, Debug)]
+pub enum TextStyle {
+    Regular,
+    Bold,
+    Marker {
+        range: std::ops::Range<usize>,
+        style: MarkerStyle,
+    },
+}
+
+#[derive(Clone, Debug)]
 pub enum Command {
     Fill {
         rect: Rect,
-        gray: u8,
+        rgb: [u8; 3],
     },
     Text {
         rect: Rect,
         text: String,
         height: i32,
-        bold: bool,
+        style: TextStyle,
         align: Align,
         gray: u8,
     },
@@ -150,8 +162,8 @@ impl List {
 }
 
 impl Page {
-    fn fill(&mut self, rect: Rect, gray: u8) {
-        self.commands.push(Command::Fill { rect, gray });
+    fn fill(&mut self, rect: Rect, rgb: [u8; 3]) {
+        self.commands.push(Command::Fill { rect, rgb });
     }
 
     fn line(&mut self, y: i32, h: i32, gray: u8) {
@@ -162,19 +174,44 @@ impl Page {
                 w: WIDTH,
                 h,
             },
-            gray,
+            [gray; 3],
         );
     }
 
-    fn text(&mut self, rect: Rect, text: impl ToString, height: i32, bold: bool, align: Align) {
+    fn text(
+        &mut self,
+        rect: Rect,
+        text: impl ToString,
+        height: i32,
+        style: TextStyle,
+        align: Align,
+    ) {
         self.commands.push(Command::Text {
             rect,
             text: text.to_string(),
             height,
-            bold,
+            style,
             align,
             gray: 24,
         });
+    }
+
+    fn marked_text(
+        &mut self,
+        rect: Rect,
+        [before, marker, after]: [&str; 3],
+        height: i32,
+        style: MarkerStyle,
+        align: Align,
+    ) {
+        let range = before.len()..before.len() + marker.len();
+        self.text(
+            rect,
+            format!("{before}{marker}{after}"),
+            height,
+            TextStyle::Marker { range, style },
+            align,
+        );
     }
 
     fn heading(&mut self, list: &List, data: &Workspace) {
@@ -187,7 +224,7 @@ impl Page {
             },
             list.print_title(),
             76,
-            true,
+            TextStyle::Bold,
             Align::Left,
         );
         self.text(
@@ -199,10 +236,16 @@ impl Page {
             },
             &data.delivery,
             43,
-            true,
+            TextStyle::Bold,
             Align::Right,
         );
-        let description = match &list.kind {
+        let subtitle = Rect {
+            x: LEFT,
+            y: 216,
+            w: WIDTH - 340,
+            h: 65,
+        };
+        match &list.kind {
             ListKind::Totals { sources, .. } => {
                 let names = sources
                     .iter()
@@ -210,29 +253,32 @@ impl Page {
                     .map(|l| l.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                if names.chars().count() <= 50 {
+                let description = if names.chars().count() <= 50 {
                     format!("{names}   /   All stores combined")
                 } else {
                     format!("{} packing lists   /   All stores combined", sources.len())
-                }
+                };
+                self.text(subtitle, description, 32, TextStyle::Regular, Align::Left);
             }
-            ListKind::Packing { shortage: true } => {
-                "By store   /   S = on special   /   Mark shortages in the last column".into()
+            ListKind::Packing {
+                shortage,
+                special_marker,
+                marker_style,
+            } => {
+                let note = if *shortage {
+                    " = on special   /   Mark shortages in the last column"
+                } else {
+                    " = on special"
+                };
+                self.marked_text(
+                    subtitle,
+                    ["By store   /   ", special_marker, note],
+                    32,
+                    *marker_style,
+                    Align::Left,
+                );
             }
-            ListKind::Packing { shortage: false } => "By store   /   S = on special".into(),
-        };
-        self.text(
-            Rect {
-                x: LEFT,
-                y: 216,
-                w: WIDTH - 340,
-                h: 65,
-            },
-            description,
-            32,
-            false,
-            Align::Left,
-        );
+        }
         if data.sample {
             self.text(
                 Rect {
@@ -243,7 +289,7 @@ impl Page {
                 },
                 "SAMPLE",
                 32,
-                true,
+                TextStyle::Bold,
                 Align::Right,
             );
         }
@@ -260,7 +306,7 @@ impl Page {
             },
             list.print_title(),
             30,
-            false,
+            TextStyle::Regular,
             Align::Left,
         );
         self.text(
@@ -272,7 +318,7 @@ impl Page {
             },
             format!("Page {page} of {count}"),
             30,
-            false,
+            TextStyle::Regular,
             Align::Right,
         );
     }

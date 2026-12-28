@@ -50,7 +50,7 @@ fn v4_backup_and_upgrade_keep_orders_reviews_history_and_all_three_layouts() {
     assert_eq!(fs::read(&path).unwrap(), before);
     {
         let mut db = Storage::open(&path).unwrap();
-        assert_eq!(database_version(&db.db).unwrap(), 5);
+        assert_eq!(database_version(&db.db).unwrap(), MIGRATIONS.len());
         assert_eq!(db.load().unwrap(), Some(pending()));
         assert_eq!(db.revision.get(), 9);
         let history = db.history().unwrap();

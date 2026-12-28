@@ -33,7 +33,7 @@ fn manual_pages_keep_progress_and_require_each_page_and_the_final_check() {
 
     let draft = &mut data.imports.pending[0];
     draft
-        .set_manual_item(0, &data.products[0], "3".into(), true)
+        .set_manual_item(0, &data.products[0], "3".into(), Some(true))
         .unwrap();
     draft.finish_manual_page(0).unwrap();
     storage.save(&data).unwrap();
@@ -62,7 +62,7 @@ fn mixed_scans_block_omitted_pages_and_duplicate_products_across_pages() {
 
     let draft = &mut data.imports.pending[0];
     draft
-        .set_manual_item(1, &data.products[0], "2".into(), false)
+        .set_manual_item(1, &data.products[0], "2".into(), None)
         .unwrap();
     draft.finish_manual_page(1).unwrap();
     draft.checked = true;
@@ -75,12 +75,12 @@ fn mixed_scans_block_omitted_pages_and_duplicate_products_across_pages() {
 
     let draft = &mut data.imports.pending[0];
     draft
-        .set_manual_item(1, &data.products[0], String::new(), false)
+        .set_manual_item(1, &data.products[0], String::new(), None)
         .unwrap();
     assert!(!draft.page_reviewed(1));
     assert!(!draft.checked);
     draft
-        .set_manual_item(1, &data.products[1], "2".into(), true)
+        .set_manual_item(1, &data.products[1], "2".into(), Some(true))
         .unwrap();
     draft.finish_manual_page(1).unwrap();
     draft.checked = true;
@@ -99,11 +99,11 @@ fn empty_or_invalid_manual_orders_and_deleted_products_need_attention() {
 
     let draft = &mut data.imports.pending[0];
     draft
-        .set_manual_item(0, &data.products[0], "2.5".into(), false)
+        .set_manual_item(0, &data.products[0], "2.5".into(), None)
         .unwrap();
     assert!(draft.finish_manual_page(0).is_err());
     draft
-        .set_manual_item(0, &data.products[0], "5".into(), true)
+        .set_manual_item(0, &data.products[0], "5".into(), Some(true))
         .unwrap();
     draft.finish_manual_page(0).unwrap();
     draft.checked = true;
@@ -121,7 +121,7 @@ fn empty_or_invalid_manual_orders_and_deleted_products_need_attention() {
 fn manual_rows_cannot_reference_a_recognised_or_missing_page() {
     let mut data = queued(mixed_order());
     data.imports.pending[0]
-        .set_manual_item(1, &data.products[1], "6".into(), false)
+        .set_manual_item(1, &data.products[1], "6".into(), None)
         .unwrap();
     data.validate().unwrap();
     for page in [0, 2] {

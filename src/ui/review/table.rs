@@ -40,7 +40,7 @@ impl ReviewUi {
                 let focused = ui.memory(|m| m.has_focus(quantity_id(selected, i)));
                 if self.filter == Filter::Issues && review.issues[i].is_none() && !focused
                     || self.filter == Filter::Special
-                        && (!row.special || row.choice == Choice::Skip)
+                        && (!review.on_special[i] || row.choice == Choice::Skip)
                     || self.filter == Filter::All
                         && row.source.blank()
                         && row.choice == Choice::Skip
@@ -348,11 +348,16 @@ impl Table {
                 result.changed = true;
             }
         }
-        if issue==Some(Issue::Special) && ui.place(cell(self.status+36.,101.),Button::new("Verify flag"))
-            .on_hover_text("The Special mark was unclear. Check the source, set On special, then click here to confirm.")
-            .clicked(){
-            row.special_verified=true;
-            result.changed=true;
+        if issue == Some(Issue::Special)
+            && ui
+                .place(cell(self.status + 36., 101.), Button::new("Verify flag"))
+                .on_hover_text(
+                    "Check the unclear mark against the source, then confirm the displayed tick.",
+                )
+                .clicked()
+        {
+            row.verify_special(review.on_special[i]);
+            result.changed = true;
         }
         if !skip {
             let response = ui
@@ -369,12 +374,22 @@ impl Table {
                 .on_hover_text("Enter moves down   ·   Shift + Enter moves up");
             crate::ui::quantity::select(&response, self.focus == Some(id), &row.quantity);
             result.changed |= response.changed();
-            result.changed |= ui
+            let mut special = review.on_special[i];
+            if ui
                 .place(
                     cell(self.special, 26.0),
-                    egui::Checkbox::without_text(&mut row.special),
+                    egui::Checkbox::without_text(&mut special),
                 )
-                .changed();
+                .on_hover_text(if special && !row.special {
+                    "Shared by another store. Untick to clear this special for the group when you apply."
+                } else {
+                    "Applying this flag also updates any stores in the same specials group."
+                })
+                .changed()
+            {
+                row.set_special(special);
+                result.changed = true;
+            }
         }
         if ui
             .place(

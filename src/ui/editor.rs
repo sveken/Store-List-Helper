@@ -4,7 +4,7 @@ use eframe::egui::{
 };
 
 use super::theme::*;
-use crate::model::{Order, Workspace};
+use crate::model::{Order, Store, Workspace};
 
 #[derive(Default)]
 pub struct Editor {
@@ -96,6 +96,12 @@ impl Editor {
                 self.search.clear();
             }
         });
+        super::catalogue::specials_notice(ui, &data.stores, self.store);
+        let special_hint = match Store::group_for(&data.stores, self.store) {
+            Some(group) => format!("Tick or untick this product for all stores in “{group}”."),
+            None => "Mark this product as on special for this store only.".to_owned(),
+        };
+        let shared = data.shared_specials(self.store);
         let query = self.search.trim().to_lowercase();
         ui.horizontal(|ui| {
             ui.label(caption("Packing list"));
@@ -145,7 +151,10 @@ impl Editor {
                 }
                 for (index, product) in rows {
                     let item = &data.products[index];
-                    let order = data.order(self.store, product);
+                    let mut order = data.order(self.store, product);
+                    if order.quantity == 0 {
+                        order.special = shared.contains(&product);
+                    }
                     let id = field_id(self.store, product);
                     let (row, hover) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 41.0), Sense::hover());
@@ -213,7 +222,7 @@ impl Editor {
                             order.quantity != 0,
                             Checkbox::without_text(&mut order.special),
                         )
-                        .on_hover_text("Count this order only in On special");
+                        .on_hover_text(&special_hint);
                     if special.changed() {
                         data.set_order(self.store, product, order);
                         changed = true;

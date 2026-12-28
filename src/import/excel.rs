@@ -171,10 +171,8 @@ impl Template {
                     .into(),
             );
         }
-        self.stores.push(Store {
-            id: self.stores.len() as i64 + 1,
-            name: name.trim().into(),
-        });
+        self.stores
+            .push(Store::new(self.stores.len() as i64 + 1, name.trim()));
         Ok(())
     }
 

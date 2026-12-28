@@ -5,9 +5,20 @@ use crate::{
 };
 use eframe::egui::{self, Align, Context, Layout, Ui};
 
-pub struct PrintSelection {
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Destination {
+    Printer,
+    Pdf,
+    Email,
+}
+
+pub(super) struct PrintSelection {
     lists: Vec<PrintItem>,
-    delivery: String,
+    pub delivery: String,
+    pub destination: Destination,
 }
 
 struct PrintItem {
@@ -17,7 +28,7 @@ struct PrintItem {
 }
 
 impl PrintSelection {
-    pub fn new(data: &Workspace, options: &PrintOptions) -> Self {
+    pub fn new(data: &Workspace, options: &PrintOptions, destination: Destination) -> Self {
         let lists = data
             .lists
             .iter()
@@ -33,6 +44,7 @@ impl PrintSelection {
         Self {
             lists,
             delivery: data.delivery.clone(),
+            destination,
         }
     }
 
@@ -43,16 +55,39 @@ impl PrintSelection {
             .frame(card())
             .show(ctx, |ui| {
                 ui.set_width(480.0);
-                ui.heading("Print lists");
+                ui.heading("Choose lists");
                 if !self.delivery.is_empty() {
                     ui.label(strong(&self.delivery, 16.).color(TEAL));
                 }
-                ui.label(caption(
-                    "A4 portrait   ·   Choose your printer on the next screen.",
-                ));
+                ui.horizontal(|ui| {
+                    for (destination, label) in [
+                        (Destination::Printer, "Print"),
+                        (Destination::Pdf, "Save PDF"),
+                        (Destination::Email, "Email PDF"),
+                    ] {
+                        if tab(ui, label, self.destination == destination) {
+                            self.destination = destination;
+                        }
+                    }
+                });
+                let (hint, action) = match self.destination {
+                    Destination::Printer => (
+                        "A4 portrait   ·   Choose your printer on the next screen.",
+                        "Choose printer…",
+                    ),
+                    Destination::Pdf => (
+                        "Save the selected lists in one PDF with the same A4 print layout.",
+                        "Save as…",
+                    ),
+                    Destination::Email => (
+                        "Attach one A4 PDF to a new email. You choose the recipients and send it.",
+                        "Create email…",
+                    ),
+                };
+                ui.label(caption(hint));
                 ui.separator();
                 egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 290.).max(120.))
+                    .max_height((ctx.content_rect().height() - 340.).max(120.))
                     .show(ui, |ui| {
                         for list in &mut self.lists {
                             let plan = list.report.pagination;
@@ -74,23 +109,25 @@ impl PrintSelection {
                 ui.separator();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     proceed = ui
-                        .add_enabled(
-                            self.lists.iter().any(|l| l.selected),
-                            primary("Choose printer…"),
-                        )
+                        .add_enabled(self.lists.iter().any(|l| l.selected), primary(action))
                         .clicked();
                     cancel = ui.button("Cancel").clicked();
                 });
             });
-        let mut pages = Vec::new();
         if proceed {
-            for list in &mut self.lists {
-                if list.selected {
-                    pages.append(&mut list.report.pages);
-                }
+            return (true, self.take_pages());
+        }
+        (cancel || response.should_close(), Vec::new())
+    }
+
+    fn take_pages(&mut self) -> Vec<Page> {
+        let mut pages = Vec::new();
+        for list in &mut self.lists {
+            if list.selected {
+                pages.append(&mut list.report.pages);
             }
         }
-        (cancel || proceed || response.should_close(), pages)
+        pages
     }
 }
 

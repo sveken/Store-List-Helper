@@ -30,7 +30,7 @@ fn accepting_one_page_keeps_edits_other_reviews_and_manual_rows_after_reopening(
     draft.rows[2].scope = Some(Scope::Store);
     for page in [1, 4] {
         draft
-            .set_manual_item(page, &data.products[0], "3".into(), true)
+            .set_manual_item(page, &data.products[0], "3".into(), Some(true))
             .unwrap();
     }
     draft.finish_manual_page(1).unwrap();
@@ -93,7 +93,7 @@ fn manual_and_rescanned_products_share_duplicate_special_and_final_checks() {
     let mut data = queued(manual_order());
     let draft = &mut data.imports.pending[0];
     draft
-        .set_manual_item(0, &data.products[0], "3".into(), true)
+        .set_manual_item(0, &data.products[0], "3".into(), Some(true))
         .unwrap();
     // Even a legacy store-wide preference must not save a manual choice.
     draft.remember = true;
@@ -196,7 +196,7 @@ fn invalid_previews_and_wrong_targets_leave_the_draft_intact() {
 fn combined_line_limit_includes_existing_manual_entries_and_blank_cells() {
     let mut data = queued(manual_order());
     data.imports.pending[0]
-        .set_manual_item(0, &data.products[0], "3".into(), false)
+        .set_manual_item(0, &data.products[0], "3".into(), None)
         .unwrap();
     let mut scan = preview();
     scan.lines.resize(MAX_LINES, scan.lines[1].clone());

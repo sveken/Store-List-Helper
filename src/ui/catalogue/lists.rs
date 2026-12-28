@@ -1,5 +1,5 @@
 use super::name_field;
-use crate::model::{List, ListKind, Product, TotalColumn, Workspace};
+use crate::model::{List, ListKind, MarkerStyle, Product, TotalColumn, Workspace};
 use crate::ui::theme::*;
 use eframe::egui::{self, Align, Button, ComboBox, Layout, ScrollArea, TextEdit, Ui, vec2};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -256,8 +256,13 @@ impl ListManager {
                 std::mem::take(&mut self.focus_name),
             );
         });
-        match list.kind {
-            ListKind::Packing { ref mut shortage } => {
+        match &mut list.kind {
+            ListKind::Packing {
+                shortage,
+                special_marker,
+                marker_style,
+            } => {
+                marker_controls(ui, special_marker, marker_style);
                 ui.checkbox(shortage, "Include a blank Short column after the stores");
                 ui.separator();
                 self.products(ui, &mut data.products, id);
@@ -332,6 +337,47 @@ impl ListManager {
                 }
             });
     }
+}
+
+fn marker_controls(ui: &mut Ui, marker: &mut String, style: &mut MarkerStyle) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        ui.label(caption("Special marker"));
+        ui.add(
+            TextEdit::singleline(marker)
+                .char_limit(4)
+                .desired_width(60.),
+        )
+        .on_hover_text("Use 1–4 letters or the symbols * # ! +");
+        ui.checkbox(&mut style.italic, "Italic");
+        ui.checkbox(&mut style.bold, "Bold");
+        ui.checkbox(&mut style.highlight, "Yellow highlight")
+            .on_hover_text("Highlight the quantity and marker together on this packing list.");
+        if !marker.is_empty() {
+            let mut example = egui::text::LayoutJob::default();
+            let mut format = egui::TextFormat {
+                font_id: egui::FontId::proportional(15.),
+                color: INK,
+                ..Default::default()
+            };
+            example.append("4 ", 0., format.clone());
+            format.italics = style.italic;
+            if style.bold {
+                format.font_id = semibold(15.);
+            }
+            example.append(marker, 0., format);
+            let [r, g, b] = crate::report::SPECIAL_YELLOW;
+            let fill = if style.highlight {
+                egui::Color32::from_rgb(r, g, b)
+            } else {
+                egui::Color32::TRANSPARENT
+            };
+            egui::Frame::new()
+                .fill(fill)
+                .inner_margin(egui::Margin::symmetric(6, 3))
+                .show(ui, |ui| ui.label(example));
+        }
+    });
 }
 
 fn totals(ui: &mut Ui, data: &mut Workspace, index: usize) {

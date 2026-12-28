@@ -1,6 +1,6 @@
 # Store List Helper
 
-Combine store orders into printable A4 lists or an Excel workbook.
+Combine store orders into printable A4 lists, a PDF or an Excel workbook.
 Runs offline on 64-bit Windows. No Excel installation required.
 
 | Order sheet | A4 print preview |
@@ -25,6 +25,10 @@ Open [**List Manager**](docs/guide.md#list-manager) from Import or Catalogue.
 Put a product on several packing lists and choose which lists feed each
 totals sheet. The app counts each product once per totals sheet.
 
+Specials are separate by default. In **Catalogue → Stores**, assign stores
+to the same [**Specials group**](docs/guide.md#sharing-specials) to share
+special ticks while keeping quantities separate.
+
 ## Daily orders
 
 1. In **Import**, add one order per store. Drop in [Excel, email, text, PDF
@@ -38,7 +42,9 @@ totals sheet. The app counts each product once per totals sheet.
    Review the totals and tick any required check before choosing
    **Apply store order**. If an order already exists,
    **Replace store order…** asks you to confirm the full replacement.
-3. Use **Print & output** to preview, print or export the lists.
+3. In [**Print & output**](docs/guide.md#3-print--output), choose **Print lists**,
+   **Export PDF**, **Email PDF** or **Export Excel**. The PDF keeps the A4
+   print layout. You choose the recipients and send from your email app.
 
 **New day** saves the current orders in **History** and keeps your catalogue.
 
@@ -47,8 +53,8 @@ totals sheet. The app counts each product once per totals sheet.
 Select the **version number** at the bottom right to
 [check for updates](docs/guide.md#updates) or turn off daily checks.
 When **Update available** appears, review the notes and choose **Download
-and restart** when convenient. Checks contact GitHub. Orders stay on your
-PC and all order features work offline.
+and restart** when convenient. Update checks contact GitHub without
+sharing orders. You can prepare, print and export your lists offline.
 
 ## Backups
 

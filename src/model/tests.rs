@@ -2,16 +2,7 @@ use super::*;
 
 fn catalogue() -> Workspace {
     Workspace {
-        stores: vec![
-            Store {
-                id: 1,
-                name: "East".into(),
-            },
-            Store {
-                id: 2,
-                name: "West".into(),
-            },
-        ],
+        stores: vec![Store::new(1, "East"), Store::new(2, "West")],
         products: vec![
             Product {
                 id: 1,
@@ -57,6 +48,63 @@ fn changing_a_flag_moves_the_whole_quantity_and_zero_clears_the_cell() {
     assert_eq!(workspace.order(1, 1), Order::default());
     assert_eq!(workspace.totals(1), (2, 0));
     workspace.validate().unwrap();
+}
+
+#[test]
+fn specials_share_only_the_flag_for_the_same_product_in_the_same_group() {
+    let mut data = catalogue();
+    data.stores.push(Store::new(3, "North"));
+    data.stores.push(Store::new(4, "South"));
+    data.stores.push(Store::new(5, "South West"));
+    for (store, group) in data
+        .stores
+        .iter_mut()
+        .zip(["City", "City", "Coast", "Coast"])
+    {
+        store.specials_group = Some(group.into());
+    }
+    let order = |quantity, special| Order { quantity, special };
+    for store in 1..=5 {
+        data.set_order(store, 1, order(store as u32, false));
+    }
+    data.set_order(1, 2, order(8, true));
+    assert_eq!(data.order(2, 2), Order::default());
+    assert!(data.shared_specials(2).contains(&2));
+    assert!(data.shared_specials(5).is_empty());
+
+    data.set_order(1, 1, order(1, true));
+    assert_eq!(data.totals(1), (12, 3));
+    assert_eq!(data.order(2, 1), order(2, true));
+    data.set_order(3, 1, order(3, true));
+    assert_eq!(data.totals(1), (5, 10));
+    data.set_order(2, 1, order(7, false));
+    assert_eq!(data.totals(1), (13, 7));
+    assert!(!data.order(1, 1).special);
+    assert_eq!(data.totals(2), (0, 8));
+    data.set_order(4, 1, Order::default());
+    assert_eq!(data.totals(1), (13, 3));
+    assert!(data.order(3, 1).special);
+    data.validate().unwrap();
+}
+
+#[test]
+fn specials_group_names_must_be_clear_and_consistent() {
+    let mut data = catalogue();
+    data.stores[0].specials_group = Some("City".into());
+    for name in [
+        "",
+        " City",
+        "City ",
+        "City\nWest",
+        "CITY",
+        "This store only",
+        &"x".repeat(25),
+    ] {
+        data.stores[1].specials_group = Some(name.into());
+        assert!(data.validate().is_err());
+    }
+    data.stores[1].specials_group = Some("City".into());
+    data.validate().unwrap();
 }
 
 #[test]
@@ -122,6 +170,43 @@ fn order_quantities_and_references_are_checked_even_for_loaded_orders() {
     workspace.stores = catalogue().stores;
     workspace.products.remove(0);
     assert!(workspace.validate().is_err());
+}
+
+#[test]
+fn old_packing_lists_use_sp_and_invalid_markers_cannot_be_saved() {
+    let old: List =
+        serde_json::from_str(r#"{"id":1,"name":"Inside","kind":{"Packing":{"shortage":false}}}"#)
+            .unwrap();
+    assert_eq!(old, List::packing(1, "Inside", false));
+    let mut data = catalogue();
+    for marker in ["", " ", "S P", "ABCDE", "3", "&P", "S\"", "S\n"] {
+        data.lists[1].kind = ListKind::Packing {
+            shortage: false,
+            special_marker: marker.into(),
+            marker_style: MarkerStyle::default(),
+        };
+        let error = data.validate().unwrap_err();
+        assert!(error.contains("special marker") && error.contains("Inside"));
+    }
+}
+
+#[test]
+fn saved_marker_styles_keep_their_font_without_enabling_highlights() {
+    let kind: ListKind = serde_json::from_str(
+        r#"{"Packing":{"shortage":true,"special_marker":"SALE","marker_style":{"bold":true,"italic":false}}}"#,
+    ).unwrap();
+    assert_eq!(
+        kind,
+        ListKind::Packing {
+            shortage: true,
+            special_marker: "SALE".into(),
+            marker_style: MarkerStyle {
+                bold: true,
+                italic: false,
+                highlight: false
+            },
+        }
+    );
 }
 
 #[test]

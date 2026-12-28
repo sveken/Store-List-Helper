@@ -1,5 +1,7 @@
-use super::{App, Dialog, PrintSelection, Step, panel, theme::*, window_handle};
-use crate::export;
+use super::{
+    App, Destination, Dialog, PrintSelection, Step, panel, pdf::PdfExport, theme::*, window_handle,
+};
+use crate::{export, winprint};
 use eframe::egui::{self, Align, Layout, ScrollArea, TextEdit, Ui, vec2};
 
 impl App {
@@ -38,7 +40,14 @@ impl App {
         ui.spacing_mut().item_spacing.x = 16.0;
         ui.horizontal_top(|ui| {
             panel(ui, left, size.y, |ui| {
-                ui.heading("Print & output");
+                ui.horizontal(|ui| {
+                    ui.heading("Print & output");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Back to orders").clicked() {
+                            self.step = Step::Review;
+                        }
+                    });
+                });
                 let pending = self.data.imports.pending.len();
                 ui.horizontal(|ui| {
                     ui.label(caption("Delivery"));
@@ -55,46 +64,14 @@ impl App {
                         self.save(ui.ctx());
                     }
                 });
-                self.totals(ui, 125.0);
+                self.totals(ui, if pending > 0 { 137. } else { 99. });
                 if pending > 0 {
                     ui.label(strong(format!(
                         "Preview only · {pending} awaiting review. Only applied orders are shown."
                     ), 14.0).color(ERROR));
-                } else {
-                    ui.label(caption(
-                        "For a PDF, choose Microsoft Print to PDF in the Windows printer dialog.",
-                    ));
                 }
-                ui.add_space(4.0);
-                let options = self.preview.options();
-                let ready = self.output_ready();
-                ui.horizontal(|ui| {
-                    if ui.button("Back").on_hover_text("Back to orders").clicked() {
-                        self.step = Step::Review;
-                    }
-                    if ui
-                        .add_enabled(ready, egui::Button::new("Export Excel…"))
-                        .on_hover_text("Save a workbook with store tabs and the visible lists. Layouts and filters apply.")
-                        .on_disabled_hover_text("Finish Scan & fix and check your filters before exporting.")
-                        .clicked()
-                    {
-                        self.output_result = Some(window_handle(frame)
-                            .and_then(|owner| export::save_as(owner, &self.data, options))
-                            .map(|path| match path {
-                                Some(path) => format!("Excel workbook saved to {}", path.display()),
-                                None => "Export cancelled".into(),
-                            }));
-                        ui.ctx().request_repaint();
-                    }
-                    if ui
-                        .add_enabled(ready, primary("Print lists…"))
-                        .on_hover_text("Ctrl+P")
-                        .on_disabled_hover_text("Finish Scan & fix and check your filters before printing.")
-                        .clicked()
-                    {
-                        self.dialog = Some(Dialog::Print(PrintSelection::new(&self.data, options)));
-                    }
-                });
+                ui.separator();
+                self.output_actions(ui, frame);
             });
             panel(ui, size.x - left - 16.0, size.y, |ui| {
                 let (expand, previous_layout) = self.preview.show(ui, &self.data);
@@ -105,16 +82,120 @@ impl App {
                     let list = self.preview.list();
                     let layout = self.preview.options().layouts.get(list);
                     self.output_result = Some(match self.storage.save_layout(list, layout) {
-                        Ok(()) => Ok(format!("{} print layout saved", self.data.list(list).unwrap().name)),
+                        Ok(()) => Ok(format!(
+                            "{} print layout saved",
+                            self.data.list(list).unwrap().name
+                        )),
                         Err(error) => {
                             self.preview.restore_layout(previous, &self.data);
-                            Err(format!("Layout change undone. Could not save settings. {error}"))
+                            Err(format!(
+                                "Layout change undone. Could not save settings. {error}"
+                            ))
                         }
                     });
                     ui.ctx().request_repaint();
                 }
             });
         });
+    }
+
+    fn output_actions(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
+        let ready = self.output_ready();
+        let size = vec2(
+            (ui.available_width() - ui.spacing().item_spacing.x) / 2.,
+            34.,
+        );
+        let button = |ui: &mut Ui, button: egui::Button<'_>, hint: &str| {
+            ui.add_enabled(ready, button.min_size(size))
+                .on_hover_text(hint)
+                .on_disabled_hover_text(
+                    "Finish Scan & fix and check your filters before printing or exporting.",
+                )
+                .clicked()
+        };
+        let mut destination = None;
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                egui::Button::new("Export Excel…"),
+                "Save a workbook with store tabs and the visible lists. Layouts and filters apply.",
+            ) {
+                self.output_result = Some(
+                    window_handle(frame)
+                        .and_then(|owner| {
+                            export::save_excel_as(owner, &self.data, self.preview.options())
+                        })
+                        .map(|path| match path {
+                            Some(path) => format!("Excel workbook saved to {}", path.display()),
+                            None => "Export cancelled".into(),
+                        }),
+                );
+                ui.ctx().request_repaint();
+            }
+            if button(
+                ui,
+                egui::Button::new("Export PDF…"),
+                "Choose lists to save in one A4 PDF.",
+            ) {
+                destination = Some(Destination::Pdf);
+            }
+        });
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                egui::Button::new("Email PDF…"),
+                "Choose lists to attach to a new email in your desktop mail app.",
+            ) {
+                destination = Some(Destination::Email);
+            }
+            if button(
+                ui,
+                primary("Print lists…"),
+                "Choose lists and a printer (Ctrl+P).",
+            ) {
+                destination = Some(Destination::Printer);
+            }
+        });
+        if let Some(destination) = destination {
+            self.dialog = Some(Dialog::Print(PrintSelection::new(
+                &self.data,
+                self.preview.options(),
+                destination,
+            )));
+        }
+    }
+
+    pub(super) fn choose_output(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+        selection: &mut PrintSelection,
+    ) -> bool {
+        let (close, pages) = selection.show(ctx);
+        if pages.is_empty() {
+            return close;
+        }
+        if selection.destination == Destination::Printer {
+            self.output_result = Some(
+                window_handle(frame)
+                    .and_then(|hwnd| winprint::print(hwnd, &pages))
+                    .map(|printed| {
+                        if printed {
+                            "Sent to the Windows print queue".into()
+                        } else {
+                            "Printing cancelled".into()
+                        }
+                    }),
+            );
+        } else {
+            let email =
+                (selection.destination == Destination::Email).then(|| selection.delivery.clone());
+            match PdfExport::start(pages, email) {
+                Ok(job) => self.dialog = Some(Dialog::Pdf(job)),
+                Err(error) => self.output_result = Some(Err(error)),
+            }
+        }
+        true
     }
 
     fn totals(&mut self, ui: &mut Ui, reserve: f32) {

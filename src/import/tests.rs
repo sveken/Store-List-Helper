@@ -6,16 +6,7 @@ use crate::storage::Storage;
 
 fn workspace() -> Workspace {
     Workspace {
-        stores: vec![
-            Store {
-                id: 1,
-                name: "East".into(),
-            },
-            Store {
-                id: 2,
-                name: "West".into(),
-            },
-        ],
+        stores: vec![Store::new(1, "East"), Store::new(2, "West")],
         products: vec![
             Product {
                 id: 1,
@@ -35,6 +26,97 @@ fn workspace() -> Workspace {
 fn queue(data: &mut Workspace, text: &str) -> Result<(), String> {
     let order = paste(text)?;
     data.imports.queue("Eastside.txt".into(), order)
+}
+
+#[test]
+fn shared_specials_follow_the_selected_store_and_product_until_explicitly_cleared() {
+    let mut data = workspace();
+    data.stores.push(Store::new(3, "Station"));
+    for store in &mut data.stores[..2] {
+        store.specials_group = Some("Local".into());
+    }
+    data.set_order(
+        1,
+        1,
+        Order {
+            quantity: 5,
+            special: true,
+        },
+    );
+    data.set_order(
+        1,
+        2,
+        Order {
+            quantity: 6,
+            special: false,
+        },
+    );
+    let original = data.orders.clone();
+    queue(&mut data, "3 x Small rolls\n4 x Large rolls").unwrap();
+    data.imports.pending[0].set_store(Some(3));
+    assert_eq!(data.imports.pending[0].review(&data).special, 0);
+    data.imports.pending[0].set_store(Some(2));
+    let review = data.imports.pending[0].review(&data);
+    assert_eq!((review.regular, review.special), (4, 3));
+    assert!(!data.imports.pending[0].rows[0].source.special);
+    data.imports.pending[0].rows[0].choice = Choice::Product(2);
+    assert_eq!(data.imports.pending[0].review(&data).special, 0);
+    data.imports.pending[0].rows[1].set_special(true);
+    assert!(data.apply_import(0, false).is_err());
+    assert_eq!(data.orders, original);
+    data.imports.pending[0].rows[0].choice = Choice::Auto;
+    data.apply_import(0, false).unwrap();
+    assert_eq!(data.totals(1), (0, 8));
+    assert_eq!(data.totals(2), (0, 10));
+
+    queue(&mut data, "7 x Small rolls\n9 x Large rolls").unwrap();
+    let draft = &mut data.imports.pending[0];
+    draft.set_store(Some(2));
+    draft.rows[0].set_special(false);
+    draft.rows[1].choice = Choice::Skip;
+    let mut db = Storage::open(Path::new(":memory:")).unwrap();
+    db.save(&data).unwrap();
+    let mut data = db.load().unwrap().unwrap();
+    assert_eq!(data.imports.pending[0].review(&data).regular, 7);
+    assert!(data.apply_import(0, false).is_err());
+    assert_eq!(data.totals(1), (0, 8));
+    data.apply_import(0, true).unwrap();
+    assert_eq!(data.totals(1), (12, 0));
+    assert_eq!(data.totals(2), (0, 6));
+    assert!(!data.store_has_orders(3));
+}
+
+#[test]
+fn existing_draft_with_an_unticked_source_special_keeps_the_correction_after_grouping() {
+    let mut data = workspace();
+    data.imports = serde_json::from_str(
+        r#"{
+        "pending": [{
+            "filename":"West.xlsx", "store":2, "warnings":[], "checked":false,
+            "rows":[{
+                "source":{"name":"Small rolls","code":"","size":"","quantity":3,"special":true},
+                "choice":"Auto", "quantity":"3", "special":false
+            }]
+        }]
+    }"#,
+    )
+    .unwrap();
+    data.set_order(
+        1,
+        1,
+        Order {
+            quantity: 5,
+            special: true,
+        },
+    );
+    for store in &mut data.stores {
+        store.specials_group = Some("Local".into());
+    }
+    data.prepare_catalogue().unwrap();
+    assert_eq!(data.imports.pending[0].review(&data).regular, 3);
+    data.apply_import(0, false).unwrap();
+    assert_eq!(data.totals(1), (8, 0));
+    assert_eq!(data.order(1, 1).quantity, 5);
 }
 
 #[test]

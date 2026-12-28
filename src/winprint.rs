@@ -1,5 +1,6 @@
 //! GDI print jobs and previews use the same portrait A4 report commands.
 
+mod pdf;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ use windows_sys::{
 };
 
 use crate::report::{Page, Rect};
+pub use pdf::render_pdf;
 pub use render::preview;
 
 // Report coordinates are tenths of a millimetre. Content has a 10 mm inset.
@@ -96,7 +98,7 @@ pub fn print(owner: isize, pages: &[Page]) -> Result<bool, String> {
         return Err("The selected printer could not be set to A4 portrait.".into());
     }
     dc.0 = reset;
-    submit(&dc, pages, null())
+    Ok(submit(&dc, pages, null(), || false)?.is_some())
 }
 
 fn set_a4(mode: &mut DEVMODEW) {
@@ -165,7 +167,14 @@ impl Drop for Job<'_> {
     }
 }
 
-fn submit(dc: &Dc, pages: &[Page], output: *const u16) -> Result<bool, String> {
+// StartDocW supplies the queue ID. A virtual printer may still be working
+// on that job after EndDoc succeeds.
+fn submit(
+    dc: &Dc,
+    pages: &[Page],
+    output: *const u16,
+    cancelled: impl Fn() -> bool,
+) -> Result<Option<u32>, String> {
     let paper = printer_page(dc)?;
     let info = DOCINFOW {
         cbSize: size_of::<DOCINFOW>() as i32,
@@ -173,35 +182,36 @@ fn submit(dc: &Dc, pages: &[Page], output: *const u16) -> Result<bool, String> {
         lpszOutput: output,
         ..Default::default()
     };
-    if !step("start the print job", || unsafe { StartDocW(dc.0, &info) })? {
-        return Ok(false);
-    }
+    let Some(id) = step("start the print job", || unsafe { StartDocW(dc.0, &info) })? else {
+        return Ok(None);
+    };
     let mut job = Job {
         dc,
         finished: false,
     };
     for page in pages {
-        if !step("start a page", || unsafe { StartPage(dc.0) })? {
-            return Ok(false);
+        if cancelled() || step("start a page", || unsafe { StartPage(dc.0) })?.is_none() {
+            return Ok(None);
         }
         render::draw(dc, paper, page)?;
-        if !step("finish a page", || unsafe { EndPage(dc.0) })? {
-            return Ok(false);
+        if step("finish a page", || unsafe { EndPage(dc.0) })?.is_none() {
+            return Ok(None);
         }
     }
-    job.finished = step("finish the print job", || unsafe { EndDoc(dc.0) })?;
-    Ok(job.finished)
+    job.finished =
+        !cancelled() && step("finish the print job", || unsafe { EndDoc(dc.0) })?.is_some();
+    Ok(job.finished.then_some(id))
 }
 
-fn step(action: &str, run: impl FnOnce() -> i32) -> Result<bool, String> {
+fn step(action: &str, run: impl FnOnce() -> i32) -> Result<Option<u32>, String> {
     unsafe { SetLastError(0) };
     let result = run();
     if result > 0 {
-        return Ok(true);
+        return Ok(Some(result as u32));
     }
     let code = unsafe { GetLastError() };
     if result == SP_USERABORT || matches!(code, ERROR_CANCELLED | ERROR_PRINT_CANCELLED) {
-        return Ok(false);
+        return Ok(None);
     }
     let detail = if code == 0 {
         format!("printer status {result}")

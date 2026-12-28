@@ -2,7 +2,7 @@ mod manual;
 mod rules;
 mod suggestions;
 use super::{Line, ParsedOrder, normalized, scan};
-use crate::model::{Order, Product, Workspace};
+use crate::model::{Order, Product, Store, Workspace};
 pub use rules::Scope;
 use rules::{Alias, Suggestion};
 use serde::{Deserialize, Serialize};
@@ -54,11 +54,18 @@ pub struct Row {
     pub source: Line,
     pub quantity: String,
     pub special: bool,
+    // An explicit untick overrides an inherited special. An unmarked input does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    special_edited: bool,
     pub choice: Choice,
     #[serde(default)]
     pub scope: Option<Scope>,
     #[serde(default)]
     pub special_verified: bool,
+    // Earlier versions only verified the row's own flag. An inherited tick
+    // can disappear again without any edits to this row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    verified_inherited: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +104,7 @@ pub enum Issue {
 
 pub struct Review {
     pub matches: Vec<Match>,
+    pub on_special: Vec<bool>,
     pub suggestions: Vec<Option<i64>>,
     pub issues: Vec<Option<Issue>>,
     pub regular: u64,
@@ -185,8 +193,13 @@ impl Draft {
         let mut pending_keys = HashMap::new();
         let mut conflicts = HashSet::new();
         let mut duplicates = HashSet::new();
+        let shared = self
+            .store
+            .map(|id| data.shared_specials(id))
+            .unwrap_or_default();
         let mut review = Review {
             matches: Vec::with_capacity(self.rows.len()),
+            on_special: Vec::with_capacity(self.rows.len()),
             suggestions: Vec::with_capacity(self.rows.len()),
             issues: Vec::with_capacity(self.rows.len()),
             regular: 0,
@@ -235,6 +248,9 @@ impl Draft {
             review.matches.push(matched);
         }
         for (index, (row, &matched)) in self.rows.iter().zip(&review.matches).enumerate() {
+            let on_special =
+                row.on_special(matched.product().is_some_and(|id| shared.contains(&id)));
+            review.on_special.push(on_special);
             review.suggestions.push(
                 if matched == Match::Missing && row.source.manual_page.is_none() {
                     data.imports
@@ -249,7 +265,7 @@ impl Draft {
                 review.skipped += 1;
                 None
             } else if let Some(quantity) = row.quantity() {
-                if row.special {
+                if on_special {
                     review.special += u64::from(quantity);
                 } else {
                     review.regular += u64::from(quantity);
@@ -259,7 +275,7 @@ impl Draft {
                     Some(id) if duplicates.contains(&id) => Some(Issue::Duplicate),
                     _ if conflicts.contains(&index) => Some(Issue::Mapping),
                     _ if row.source.scan.as_ref().is_some_and(|s| s.check_special)
-                        && !row.special_verified =>
+                        && !row.verified(on_special) =>
                     {
                         Some(Issue::Special)
                     }
@@ -307,15 +323,38 @@ impl Row {
                 source.quantity.to_string()
             },
             special: source.special,
+            special_edited: false,
             choice: if source.blank() {
                 Choice::Skip
             } else {
                 Choice::Auto
             },
             special_verified: false,
+            verified_inherited: false,
             scope: None,
             source,
         }
+    }
+
+    pub fn on_special(&self, inherited: bool) -> bool {
+        // A cleared source tick is also an edit in drafts saved before groups existed.
+        self.special || (inherited && !self.special_edited && !self.source.special)
+    }
+
+    pub fn set_special(&mut self, value: bool) {
+        self.special = value;
+        self.special_edited = true;
+        self.special_verified = false;
+        self.verified_inherited = false;
+    }
+
+    pub fn verify_special(&mut self, displayed: bool) {
+        self.special_verified = true;
+        self.verified_inherited = displayed && !self.special;
+    }
+
+    fn verified(&self, displayed: bool) -> bool {
+        self.special_verified && (self.special || self.verified_inherited) == displayed
     }
 
     pub fn quantity(&self) -> Option<u32> {
@@ -473,7 +512,26 @@ impl Workspace {
         self.orders.keys().any(|&(id, _)| id == store)
     }
 
-    /// One document replaces a store's complete order, never other stores.
+    fn reviewed_specials(&self, store: i64) -> Vec<(usize, Vec<bool>)> {
+        let Some(group) = Store::group_for(&self.stores, store) else {
+            return Vec::new();
+        };
+        self.imports
+            .pending
+            .iter()
+            .enumerate()
+            .filter(|(_, draft)| {
+                draft.checked
+                    && draft
+                        .store
+                        .and_then(|id| Store::group_for(&self.stores, id))
+                        == Some(group)
+            })
+            .map(|(i, draft)| (i, draft.review(self).on_special))
+            .collect()
+    }
+
+    /// Replace only this store's quantities. Shared flags change on apply, never in review.
     pub fn apply_import(&mut self, index: usize, allow_replace: bool) -> Result<i64, String> {
         let draft = self
             .imports
@@ -490,10 +548,11 @@ impl Workspace {
         }
         self.validate()?;
         draft.verify_pages()?;
-        self.orders.retain(|&(s, _), _| s != store);
         let draft = self.imports.pending.remove(index);
-        for (row, matched) in draft.rows.iter().zip(review.matches) {
-            let Some(product) = matched.product() else {
+        let checked = self.reviewed_specials(store);
+        self.orders.retain(|&(s, _), _| s != store);
+        for (index, row) in draft.rows.iter().enumerate() {
+            let Some(product) = review.matches[index].product() else {
                 continue;
             };
             let quantity = row.quantity().expect("reviewed quantity");
@@ -502,11 +561,17 @@ impl Workspace {
                 product,
                 Order {
                     quantity,
-                    special: row.special,
+                    special: review.on_special[index],
                 },
             );
             self.imports
                 .save_match(&row.source, draft.scope(row), store, product);
+        }
+        // The source is unchanged, but another scan's reviewed totals may now differ.
+        for (i, flags) in checked {
+            if self.imports.pending[i].review(self).on_special != flags {
+                self.imports.pending[i].checked = false;
+            }
         }
         Ok(store)
     }

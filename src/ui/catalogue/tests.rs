@@ -2,6 +2,44 @@ use super::*;
 use crate::{model::List, sample};
 
 #[test]
+fn saving_combines_only_group_members_specials_and_leaving_keeps_current_flags() {
+    let mut data = sample::workspace();
+    let original = data.clone();
+    let mut catalogue = Catalogue::new(&data);
+    for store in &mut catalogue.draft.stores[..2] {
+        store.specials_group = Some("Local".into());
+    }
+    assert!(catalogue.draft.specials_to_share().contains(&(2, 3)));
+    assert!(catalogue.draft.validate().is_err());
+    assert_eq!(catalogue.draft.orders, original.orders);
+    catalogue.draft.stores[0].name.clear();
+    assert!(catalogue.apply(&mut data).is_err());
+    assert_eq!(data, original);
+    catalogue.draft.stores[0]
+        .name
+        .clone_from(&original.stores[0].name);
+    assert!(catalogue.apply(&mut data).unwrap());
+    data.validate().unwrap();
+    assert_eq!(data.orders.len(), original.orders.len());
+    for (&(store, product), order) in &data.orders {
+        let mut expected = original.order(store, product);
+        if store <= 2 {
+            expected.special |= original.order(3 - store, product).special;
+        }
+        assert_eq!(*order, expected);
+    }
+    let combined = data.orders.clone();
+    let mut catalogue = Catalogue::new(&data);
+    catalogue.draft.stores[1].specials_group = None;
+    assert!(catalogue.apply(&mut data).unwrap());
+    assert_eq!(data.orders, combined);
+    let mut order = data.order(1, 3);
+    order.special = false;
+    data.set_order(1, 3, order);
+    assert!(data.order(2, 3).special);
+}
+
+#[test]
 fn list_edits_keep_reviewed_scans_and_invalid_drafts_do_not_touch_the_order() {
     let mut data = sample::workspace();
     data.imports

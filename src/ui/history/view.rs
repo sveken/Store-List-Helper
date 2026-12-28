@@ -44,7 +44,7 @@ impl Snapshot {
                     action = Action::Back;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add_enabled(total > 0 && data.imports.pending.is_empty(), primary("Print this day…")).clicked() {
+                    if ui.add_enabled(total > 0 && data.imports.pending.is_empty(), primary("Print or export…")).clicked() {
                         action = Action::Print;
                     }
                     if ui.button("Restore…").clicked() {

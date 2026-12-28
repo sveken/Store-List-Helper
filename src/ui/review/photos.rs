@@ -1,7 +1,7 @@
 use super::{Filter, ReviewUi, columns};
 use crate::{
     import::{
-        Choice, Draft, Imports,
+        Choice, Draft,
         scan::{Area, Page, Source},
     },
     ui::theme::*,
@@ -206,9 +206,8 @@ impl Viewer {
     pub fn show(
         &mut self,
         ctx: &Context,
-        imports: &mut Imports,
+        data: &mut crate::model::Workspace,
         review: &mut ReviewUi,
-        products: &[crate::model::Product],
     ) -> (bool, bool) {
         let mut close = false;
         let mut jump = None;
@@ -223,7 +222,8 @@ impl Viewer {
                 ui.set_width(width);
                 ui.set_height((ctx.content_rect().height() - 86.).max(280.));
                 if let Some(picker) = &mut self.columns {
-                    match picker.show(ui, &imports.pending[file], products) {
+                    let imports = &mut data.imports;
+                    match picker.show(ui, &imports.pending[file], &data.products) {
                         columns::Action::Stay => {}
                         columns::Action::Back(turns) => {
                             self.turns = turns;
@@ -250,7 +250,7 @@ impl Viewer {
                     }
                     return;
                 }
-                let draft = &mut imports.pending[file];
+                let draft = &data.imports.pending[file];
                 close = self.toolbar(ui, draft);
                 let texture = match review.photos.texture(ctx, &draft.pages, self.page) {
                     Ok(texture) => texture,
@@ -270,7 +270,7 @@ impl Viewer {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(image, Layout::top_down(Align::Min), |ui| {
                             ui.set_min_size(image);
-                            self.page_image(ui, texture, draft, review.index)
+                            self.page_image(ui, texture, &data.imports.pending[file], review.index)
                         });
                         ui.allocate_ui_with_layout(
                             vec2(sidebar, image.y),
@@ -280,13 +280,14 @@ impl Viewer {
                                     ui,
                                     review.index,
                                     self.page,
-                                    draft,
-                                    products,
+                                    data,
                                     self.focus.take(),
                                 );
                                 changed = edit.changed;
                                 if edit.finished {
-                                    if let Some(next) = draft.pending_manual_pages().next() {
+                                    if let Some(next) =
+                                        data.imports.pending[file].pending_manual_pages().next()
+                                    {
                                         *self = Self::new(next, None);
                                     } else {
                                         close = true;
@@ -311,7 +312,7 @@ impl Viewer {
             review.highlight = None;
         }
         if let Some(index) = jump {
-            let row = &imports.pending[file].rows[index];
+            let row = &data.imports.pending[file].rows[index];
             review.filter = if row.source.blank() && row.choice == Choice::Skip {
                 Filter::Blanks
             } else {

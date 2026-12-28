@@ -21,7 +21,7 @@ pub(super) fn manual_app(ctx: &Context, mixed: bool) -> App {
     order.pages.push(manual);
     data.imports.queue("fixture.pdf".into(), order).unwrap();
     data.imports.pending[0].set_store(Some(1));
-    App::new(ctx, data, Storage::open(Path::new(":memory:")).unwrap())
+    review_app(ctx, data, Storage::open(Path::new(":memory:")).unwrap())
 }
 
 #[test]
@@ -49,6 +49,38 @@ fn entering_an_unreadable_page_beside_the_catalogue_survives_reopening() {
     assert!(app.data.imports.pending.is_empty());
     assert_eq!(app.data.order(1, 1).quantity, 12);
     assert!(app.data.order(1, 1).special);
+}
+
+#[test]
+fn manual_scan_quantity_inherits_the_group_tick_until_the_operator_clears_it() {
+    let ctx = Context::default();
+    let mut app = manual_app(&ctx, false);
+    for store in &mut app.data.stores[..2] {
+        store.specials_group = Some("Coast".into());
+    }
+    app.data.set_order(
+        2,
+        1,
+        crate::model::Order {
+            quantity: 3,
+            special: true,
+        },
+    );
+    click_label(&ctx, &mut app, "Review page 1");
+    frame(&ctx, &mut app, vec![]);
+    let output = frame(&ctx, &mut app, vec![]);
+    let field = ctx.read_response(field_id(0, 0, 1)).unwrap().rect;
+    click(&ctx, &mut app, field.center());
+    frame(&ctx, &mut app, vec![Event::Text("5".into())]);
+    assert_eq!(app.data.imports.pending[0].review(&app.data).special, 5);
+    let x = text_rect(&output, "Special").center().x;
+    click(&ctx, &mut app, pos2(x, field.center().y));
+    assert_eq!(app.data.imports.pending[0].review(&app.data).regular, 5);
+    assert_eq!(app.data.totals(1), (0, 3));
+    click_label(&ctx, &mut app, "Finish page");
+    click_label(&ctx, &mut app, "Checked against scan");
+    click_label(&ctx, &mut app, "Apply store order");
+    assert_eq!(app.data.totals(1), (8, 0));
 }
 
 #[test]
@@ -105,6 +137,9 @@ fn changing_a_checked_manual_line_requires_reviewing_the_page_again() {
 fn mixed_document_advances_through_each_unread_page_before_apply() {
     let ctx = Context::default();
     let mut app = manual_app(&ctx, true);
+    for store in &mut app.data.stores {
+        store.specials_group = Some("Coast".into());
+    }
     // Several scan warnings must not push the review actions off-screen.
     let draft = &mut app.data.imports.pending[0];
     draft.pages.push(draft.pages[1].clone());

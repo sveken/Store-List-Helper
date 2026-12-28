@@ -5,7 +5,7 @@ use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Workbook, Worksheet, Xl
 use super::snapshot::{self, Entry};
 use crate::{
     import::normalized,
-    model::{List, Product, Store, TotalColumn, Workspace},
+    model::{List, ListKind, Product, Store, TotalColumn, Workspace},
     report::{PrintOptions, Selection},
 };
 
@@ -232,10 +232,10 @@ fn sheet<'a>(
             sheet.write_string_with_format(0, start + i as u16 + 1, *label, &centered)?;
         }
     }
-    let product = body().set_shrink();
+    let product = striped(body().set_shrink());
     for (i, p) in products.iter().enumerate() {
         let (row, col) = layout.product_cell(i);
-        sheet.write_string_with_format(row, col, &p.name, &product)?;
+        sheet.write_string_with_format(row, col, &p.name, &product[row as usize % 2])?;
     }
     Ok(sheet)
 }
@@ -244,7 +244,13 @@ fn body() -> Format {
     Format::new()
         .set_align(FormatAlign::VerticalCenter)
         .set_border(FormatBorder::Thin)
-        .set_border_color(0xD3DCE5)
+        .set_border_color(0xBCCAD4)
+}
+
+// Index by worksheet row so both halves of a split list line up. Row 0
+// holds the headings, so the first product (row 1) is unshaded.
+fn striped(format: Format) -> [Format; 2] {
+    [format.clone().set_background_color(0xE1E8EE), format]
 }
 
 fn totals(sheet: &mut Worksheet, layout: SheetLayout, values: &[u64]) -> Result<(), XlsxError> {
@@ -297,11 +303,31 @@ fn report(
     let layout = SheetLayout::report(list, options, selection, labels.len());
     let products = &selection.products;
     let sheet = sheet(book, data, tab, title, &labels, products, layout)?;
-    if list.is_totals() {
-        sheet.set_tab_color(TEAL);
-        split(sheet, data, None, list.columns(), products, layout)
-    } else {
-        grid(sheet, data, selection, list.shortage(), layout)
+    match &list.kind {
+        ListKind::Totals { columns, .. } => {
+            sheet.set_tab_color(TEAL);
+            split(sheet, data, None, columns, products, layout)
+        }
+        ListKind::Packing {
+            shortage,
+            special_marker,
+            marker_style,
+        } => {
+            let bold = if marker_style.bold { "&B" } else { "" };
+            let italic = if marker_style.italic { "&I" } else { "" };
+            sheet.set_tab_color(NAVY).set_footer(format!(
+                "&L{bold}{italic}{special_marker}{italic}{bold} = on special&RPage &P of &N"
+            ));
+            grid(
+                sheet,
+                data,
+                selection,
+                *shortage,
+                special_marker,
+                marker_style.highlight,
+                layout,
+            )
+        }
     }
 }
 
@@ -315,7 +341,8 @@ fn split(
     layout: SheetLayout,
 ) -> Result<(), XlsxError> {
     let number = body().set_align(FormatAlign::Center).set_shrink();
-    let total = number.clone().set_bold();
+    let total = striped(number.clone().set_bold());
+    let number = striped(number);
     let mut sums = vec![0; columns.len()];
     for (i, product) in products.iter().enumerate() {
         let (regular, special) = match store {
@@ -331,13 +358,14 @@ fn split(
             }
         };
         let (row, start) = layout.product_cell(i);
+        let stripe = row as usize % 2;
         for (j, column) in columns.iter().enumerate() {
             let value = column.value(regular, special);
             sums[j] += value;
             let style = if *column == TotalColumn::Total {
-                &total
+                &total[stripe]
             } else {
-                &number
+                &number[stripe]
             };
             let col = start + j as u16 + 1;
             if value == 0 {
@@ -355,34 +383,45 @@ fn grid(
     data: &Workspace,
     list: &Selection<'_>,
     shortage: bool,
+    special_marker: &str,
+    highlight: bool,
     layout: SheetLayout,
 ) -> Result<(), XlsxError> {
-    sheet
-        .set_tab_color(NAVY)
-        .set_footer("&LS = on special&RPage &P of &N");
     let number = body().set_align(FormatAlign::Center).set_shrink();
-    // Use a number format so a marked quantity still works in Excel arithmetic.
+    // A numeric cell has one font. Keep quantities numeric and upright.
     let special = number
         .clone()
-        .set_num_format(r#"0" S""#)
-        .set_bold()
-        .set_font_color(TEAL);
+        .set_num_format(format!(r#"0" {special_marker}""#));
+    let special = if highlight {
+        let [r, g, b] = crate::report::SPECIAL_YELLOW;
+        let yellow = special.set_background_color(u32::from_be_bytes([0, r, g, b]));
+        [yellow.clone(), yellow]
+    } else {
+        striped(special)
+    };
+    let number = striped(number);
     let mut sums = vec![0; list.stores.len()];
     for (i, product) in list.products.iter().enumerate() {
         let (row, start) = layout.product_cell(i);
+        let stripe = row as usize % 2;
+        let number = &number[stripe];
         for (j, store) in list.stores.iter().enumerate() {
             let col = start + j as u16 + 1;
             let order = data.order(store.id, product.id);
             sums[j] += u64::from(order.quantity);
             if order.quantity == 0 {
-                sheet.write_blank(row, col, &number)?;
+                sheet.write_blank(row, col, number)?;
             } else {
-                let style = if order.special { &special } else { &number };
+                let style = if order.special {
+                    &special[stripe]
+                } else {
+                    number
+                };
                 sheet.write_number_with_format(row, col, order.quantity, style)?;
             }
         }
         if shortage {
-            sheet.write_blank(row, start + list.stores.len() as u16 + 1, &number)?;
+            sheet.write_blank(row, start + list.stores.len() as u16 + 1, number)?;
         }
     }
     totals(sheet, layout, &sums)

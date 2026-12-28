@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 mod lists;
-pub use lists::{List, ListKind, TotalColumn, legacy_lists};
+mod specials;
+pub use lists::{List, ListKind, MarkerStyle, TotalColumn, legacy_lists};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
@@ -35,6 +36,18 @@ impl Default for Workspace {
 pub struct Store {
     pub id: i64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specials_group: Option<String>,
+}
+
+impl Store {
+    pub fn new(id: i64, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            specials_group: None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -59,14 +72,6 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    pub fn set_order(&mut self, store: i64, product: i64, order: Order) {
-        if order.quantity == 0 {
-            self.orders.remove(&(store, product));
-        } else {
-            self.orders.insert((store, product), order);
-        }
-    }
-
     /// Returns (regular, special). An order contributes to exactly one total.
     pub fn totals(&self, product: i64) -> (u64, u64) {
         let mut regular = 0;
@@ -84,6 +89,16 @@ impl Workspace {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_entries()?;
+        if !self.specials_to_share().is_empty() {
+            return Err(
+                "Stores in a specials group disagree about a product’s special status.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn validate_entries(&self) -> Result<(), String> {
         if self.delivery.chars().count() > 48 {
             return Err("Delivery must be 48 characters or fewer.".into());
         }
@@ -95,6 +110,7 @@ impl Workspace {
             "Store",
             24,
         )?;
+        self.validate_specials_groups()?;
         let products = validate_names(
             self.products.iter().map(|p| (p.id, p.name.as_str())),
             "Product",
@@ -125,19 +141,7 @@ fn validate_names<'a>(
         if id <= 0 || !ids.insert(id) {
             return Err(format!("{kind} IDs must be positive and unique."));
         }
-        if name.is_empty() || name != name.trim() {
-            return Err(format!(
-                "{kind} names cannot be blank or start or end with spaces."
-            ));
-        }
-        if name.chars().any(char::is_control) {
-            return Err(format!(
-                "{kind} names cannot contain line breaks or control characters."
-            ));
-        }
-        if name.chars().count() > limit {
-            return Err(format!("{kind} names must be {limit} characters or fewer."));
-        }
+        validate_name(name, kind, limit)?;
         if !names.insert(name.to_lowercase()) {
             return Err(format!(
                 "{kind} names must be unique. “{name}” is already in use."
@@ -145,6 +149,23 @@ fn validate_names<'a>(
         }
     }
     Ok(ids)
+}
+
+fn validate_name(name: &str, kind: &str, limit: usize) -> Result<(), String> {
+    if name.is_empty() || name != name.trim() {
+        return Err(format!(
+            "{kind} names cannot be blank or start or end with spaces."
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(format!(
+            "{kind} names cannot contain line breaks or control characters."
+        ));
+    }
+    if name.chars().count() > limit {
+        return Err(format!("{kind} names must be {limit} characters or fewer."));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

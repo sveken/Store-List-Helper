@@ -1,18 +1,21 @@
 use eframe::egui::{self, Align, Button, ComboBox, Context, Layout, ScrollArea, TextEdit, Ui};
 
 mod lists;
+mod stores;
 #[cfg(test)]
 mod tests;
 use super::theme::*;
-use crate::model::{Product, Store, Workspace};
+use crate::model::{Product, Workspace};
 use lists::ListManager;
 pub(super) use lists::{membership_names, membership_picker};
+pub(super) use stores::specials_notice;
 
 pub struct Catalogue {
     draft: Workspace,
     section: Section,
     manager: ListManager,
     search: String,
+    new_group: String,
     error: Option<String>,
 }
 
@@ -35,6 +38,7 @@ impl Catalogue {
                 Section::Products
             },
             search: String::new(),
+            new_group: String::new(),
             error: None,
         }
     }
@@ -78,6 +82,18 @@ impl Catalogue {
                 } else {
                     self.entries(ui);
                 }
+                if self.draft.stores != data.stores {
+                    let changes = self.draft.specials_to_share().len();
+                    if changes != 0 {
+                        ui.colored_label(
+                            AMBER,
+                            format!(
+                                "Saving will mark {} on special to match the group.",
+                                line_count(changes)
+                            ),
+                        );
+                    }
+                }
                 if let Some(message) = &self.error {
                     ui.colored_label(ERROR, message);
                 }
@@ -105,7 +121,7 @@ impl Catalogue {
     }
 
     fn apply(&mut self, data: &mut Workspace) -> Result<bool, String> {
-        self.draft.validate()?;
+        self.draft.prepare_catalogue()?;
         if self.draft == *data {
             return Ok(false);
         }
@@ -126,10 +142,10 @@ impl Catalogue {
     }
 
     fn entries(&mut self, ui: &mut Ui) {
-        ui.label(caption(if self.section == Section::Matches {
-            "Match the same name, code and size. A store’s own choice takes priority."
-        } else {
-            "Clear a product’s or store’s orders before removing it."
+        ui.label(caption(match self.section {
+            Section::Stores => "Stores in the same group share specials. Saving combines existing ticks. Quantities stay separate.",
+            Section::Matches => "Match the same name, code and size. A store’s own choice takes priority.",
+            _ => "Clear a product’s orders before removing it.",
         }));
         ui.separator();
         let mut add = false;
@@ -165,49 +181,6 @@ impl Catalogue {
                 Section::Matches => self.matches(ui),
                 Section::Lists => unreachable!(),
             });
-    }
-
-    fn stores(&mut self, ui: &mut Ui, add: bool) {
-        let query = self.search.trim().to_lowercase();
-        let stores = &mut self.draft.stores;
-        if add {
-            let id = stores
-                .iter()
-                .map(|s| s.id)
-                .max()
-                .unwrap_or(0)
-                .saturating_add(1);
-            stores.push(Store {
-                id,
-                name: String::new(),
-            });
-        }
-        let mut remove = None;
-        let count = stores.len();
-        for (i, store) in stores.iter_mut().enumerate() {
-            if !query.is_empty() && !store.name.to_lowercase().contains(&query) {
-                continue;
-            }
-            ui.push_id(("store", store.id), |ui| {
-                ui.horizontal(|ui| {
-                    name_field(
-                        ui,
-                        &mut store.name,
-                        "Store name",
-                        24,
-                        452.0,
-                        add && i + 1 == count,
-                    );
-                    let used = self.draft.orders.keys().any(|&(s, _)| s == store.id);
-                    if ui.add_enabled(!used, Button::new("Remove")).clicked() {
-                        remove = Some(i);
-                    }
-                })
-            });
-        }
-        if let Some(i) = remove {
-            self.draft.imports.clear_store(stores.remove(i).id);
-        }
     }
 
     fn products(&mut self, ui: &mut Ui, add: bool) {

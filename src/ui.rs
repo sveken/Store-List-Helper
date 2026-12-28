@@ -5,9 +5,12 @@ mod editor;
 mod history;
 mod intake;
 mod output;
+mod pdf;
 mod preview;
 mod quantity;
 mod review;
+#[cfg(test)]
+mod test_support;
 mod theme;
 mod updates;
 
@@ -16,10 +19,10 @@ use eframe::egui::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::{model::Workspace, storage::Storage, winprint};
+use crate::{model::Workspace, storage::Storage};
 use catalogue::Catalogue;
 use day::NewDay;
-use dialogs::PrintSelection;
+use dialogs::{Destination, PrintSelection};
 use editor::Editor;
 use history::History;
 use intake::{Batch, Inbox, PasteOrder};
@@ -46,6 +49,7 @@ enum Dialog {
     Replace(usize),
     Preview,
     Print(PrintSelection),
+    Pdf(pdf::PdfExport),
     Updates,
     Discard,
 }
@@ -295,29 +299,14 @@ impl App {
             Dialog::Paste(paste) => (self.paste_dialog(ctx, paste), false),
             Dialog::Remove(index) => self.confirm_remove(ctx, *index),
             Dialog::Pick(picker) => picker.show(ctx, &mut self.data, &mut self.review),
-            Dialog::Scan(view) => view.show(
-                ctx,
-                &mut self.data.imports,
-                &mut self.review,
-                &self.data.products,
-            ),
+            Dialog::Scan(view) => view.show(ctx, &mut self.data, &mut self.review),
             Dialog::Replace(index) => self.confirm_replace(ctx, *index),
             Dialog::Preview => (self.preview.enlarged(ctx, &self.data), false),
-            Dialog::Print(selection) => {
-                let (close, pages) = selection.show(ctx);
-                if !pages.is_empty() {
-                    self.output_result = Some(
-                        window_handle(frame)
-                            .and_then(|hwnd| winprint::print(hwnd, &pages))
-                            .map(|printed| {
-                                if printed {
-                                    "Sent to the Windows print queue".into()
-                                } else {
-                                    "Printing cancelled".into()
-                                }
-                            }),
-                    );
-                }
+            Dialog::Print(selection) => (self.choose_output(ctx, frame, selection), false),
+            Dialog::Pdf(export) => {
+                let result = export.show(ctx, frame);
+                let close = result.is_some();
+                self.output_result = result;
                 (close, false)
             }
             Dialog::Discard => {
@@ -370,6 +359,7 @@ impl eframe::App for App {
                 self.dialog = Some(Dialog::Print(PrintSelection::new(
                     &self.data,
                     self.preview.options(),
+                    Destination::Printer,
                 )));
             }
         }

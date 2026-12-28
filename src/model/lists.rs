@@ -13,11 +13,37 @@ pub struct List {
 pub enum ListKind {
     Packing {
         shortage: bool,
+        #[serde(default = "default_special_marker")]
+        special_marker: String,
+        #[serde(default)]
+        marker_style: MarkerStyle,
     },
     Totals {
         sources: Vec<i64>,
         columns: Vec<TotalColumn>,
     },
+}
+
+fn default_special_marker() -> String {
+    "SP".into()
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkerStyle {
+    pub bold: bool,
+    pub italic: bool,
+    #[serde(default)]
+    pub highlight: bool,
+}
+
+impl Default for MarkerStyle {
+    fn default() -> Self {
+        Self {
+            bold: false,
+            italic: true,
+            highlight: false,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,7 +78,11 @@ impl List {
         Self {
             id,
             name: name.into(),
-            kind: ListKind::Packing { shortage },
+            kind: ListKind::Packing {
+                shortage,
+                special_marker: default_special_marker(),
+                marker_style: MarkerStyle::default(),
+            },
         }
     }
 
@@ -72,7 +102,7 @@ impl List {
     }
 
     pub fn shortage(&self) -> bool {
-        matches!(self.kind, ListKind::Packing { shortage: true })
+        matches!(self.kind, ListKind::Packing { shortage: true, .. })
     }
 
     pub fn columns(&self) -> &[TotalColumn] {
@@ -200,15 +230,29 @@ impl Workspace {
             Ok(())
         };
         for list in &self.lists {
-            if let ListKind::Totals { sources, columns } = &list.kind {
-                check_sources(sources, &list.name)?;
-                if columns.is_empty()
-                    || columns.iter().collect::<HashSet<_>>().len() != columns.len()
-                {
-                    return Err(format!(
-                        "Choose one or more distinct columns for “{}”.",
-                        list.name
-                    ));
+            match &list.kind {
+                ListKind::Packing { special_marker, .. } => {
+                    if !(1..=4).contains(&special_marker.chars().count())
+                        || !special_marker
+                            .chars()
+                            .all(|c| c.is_alphabetic() || "*#!+".contains(c))
+                    {
+                        return Err(format!(
+                            "Use 1–4 letters or the symbols * # ! + for the special marker on “{}”.",
+                            list.name
+                        ));
+                    }
+                }
+                ListKind::Totals { sources, columns } => {
+                    check_sources(sources, &list.name)?;
+                    if columns.is_empty()
+                        || columns.iter().collect::<HashSet<_>>().len() != columns.len()
+                    {
+                        return Err(format!(
+                            "Choose one or more distinct columns for “{}”.",
+                            list.name
+                        ));
+                    }
                 }
             }
         }

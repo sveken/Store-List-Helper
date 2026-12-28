@@ -11,10 +11,7 @@ pub fn workspace() -> Workspace {
         .iter()
         .enumerate()
     {
-        data.stores.push(Store {
-            id: index as i64 + 1,
-            name: name.to_string(),
-        });
+        data.stores.push(Store::new(index as i64 + 1, *name));
     }
     let inside = [
         ("Country sourdough", [12, 6, 8, 4]),
@@ -58,6 +55,17 @@ pub fn workspace() -> Workspace {
                 );
                 data.set_order(store, id, Order { quantity, special });
             }
+        }
+    }
+    data
+}
+
+#[cfg(test)]
+pub fn highlighted_workspace() -> Workspace {
+    let mut data = workspace();
+    for list in &mut data.lists {
+        if let crate::model::ListKind::Packing { marker_style, .. } = &mut list.kind {
+            marker_style.highlight = true;
         }
     }
     data

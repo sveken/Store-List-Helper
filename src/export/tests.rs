@@ -14,6 +14,18 @@ use crate::{
 fn filtered_workbook_keeps_numbers_and_separates_specials() {
     let mut data = sample::workspace();
     data.orders.clear();
+    data.stores[0].specials_group = Some("Coast".into());
+    data.stores[2].specials_group = Some("Coast".into());
+    data.stores[3].specials_group = Some("Coast".into());
+    data.lists[2].kind = ListKind::Packing {
+        shortage: true,
+        special_marker: "*".into(),
+        marker_style: crate::model::MarkerStyle {
+            bold: true,
+            italic: false,
+            highlight: true,
+        },
+    };
     let options = PrintOptions {
         hide_unordered_products: true,
         hide_inactive_stores: true,
@@ -82,7 +94,18 @@ fn filtered_workbook_keeps_numbers_and_separates_specials() {
     assert_eq!(back[(1, 1)], 4.0);
     assert_eq!(back[(0, 2)], "Short");
     assert_eq!(back[(1, 2)], Data::Empty);
+    // Calamine returns the numeric cells without their display formats.
+    let mut archive = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+    let mut xml = |name: &str| std::io::read_to_string(archive.by_name(name).unwrap()).unwrap();
+    let styles = xml("xl/styles.xml");
+    assert!(styles.contains(r#"fgColor rgb="FFFFEF66""#));
+    for (tab, marker, toggle) in [(2, "SP", "&amp;I"), (3, "*", "&amp;B")] {
+        assert!(styles.contains(&format!("0&quot; {marker}&quot;")));
+        let sheet = xml(&format!("xl/worksheets/sheet{tab}.xml"));
+        assert!(sheet.contains(&format!("&amp;L{toggle}{marker}{toggle} = on special")));
+    }
     let restored = reimport(&bytes, "filtered").unwrap();
+    assert_eq!(restored.lists, data.lists);
     assert_eq!(
         restored.products,
         [data.products[0].clone(), data.products[16].clone()]
@@ -118,10 +141,7 @@ fn reserved_and_colliding_tabs_are_safe_and_names_are_literal() {
     ]
     .into_iter()
     .enumerate()
-    .map(|(i, name)| Store {
-        id: i as i64 + 1,
-        name: name.to_owned(),
-    })
+    .map(|(i, name)| Store::new(i as i64 + 1, name))
     .collect();
     let bytes = workbook::build(&data, &PrintOptions::default()).unwrap();
     let mut book = Xlsx::new(Cursor::new(&bytes)).unwrap();
@@ -147,14 +167,12 @@ fn reserved_and_colliding_tabs_are_safe_and_names_are_literal() {
 fn large_catalogue() -> Workspace {
     let mut data = Workspace::default();
     for id in 1..=6 {
-        data.stores.push(Store {
-            id,
-            name: if id == 1 {
-                "Product".into()
-            } else {
-                format!("Store {id}")
-            },
-        });
+        let name = if id == 1 {
+            "Product".into()
+        } else {
+            format!("Store {id}")
+        };
+        data.stores.push(Store::new(id, name));
     }
     for id in 1..=137 {
         data.products.push(Product {
@@ -273,10 +291,7 @@ fn fit_and_column_overrides_apply_to_each_report_independently() {
 #[test]
 fn wide_reports_keep_every_store_against_one_repeatable_product_column() {
     let mut data = large_catalogue();
-    data.stores.push(Store {
-        id: 7,
-        name: "Store 7".into(),
-    });
+    data.stores.push(Store::new(7, "Store 7"));
     data.set_order(
         7,
         82,
@@ -306,7 +321,7 @@ fn workbook_path(tag: &str) -> PathBuf {
 fn reimport(bytes: &[u8], tag: &str) -> Result<Workspace, String> {
     let path = workbook_path(tag);
     assert!(!path.exists());
-    save(&path, bytes).unwrap();
+    save(&path, bytes, Format::Excel).unwrap();
     let parsed = import::read(&path);
     fs::remove_file(&path).unwrap();
     let Parsed::Template(catalogue) = parsed? else {
@@ -335,16 +350,7 @@ fn workbook_reimports_the_catalogue_without_orders() {
 #[test]
 fn custom_lists_share_products_once_and_restore_exact_sources_columns_and_empty_lists() {
     let mut data = Workspace {
-        stores: vec![
-            Store {
-                id: 12,
-                name: "Dispatch List".into(),
-            },
-            Store {
-                id: 8,
-                name: "South".into(),
-            },
-        ],
+        stores: vec![Store::new(12, "Dispatch List"), Store::new(8, "South")],
         lists: vec![
             List::packing(19, "Dispatch List", true),
             List::packing(7, "Morning", false),
@@ -453,10 +459,7 @@ fn damaged_snapshot_cannot_override_the_visible_catalogue() {
             },
             Entry::Store {
                 tab: "West".into(),
-                store: Store {
-                    id: 1,
-                    name: "West".into(),
-                },
+                store: Store::new(1, "West"),
             },
             Entry::Product(Product {
                 id: 1,
@@ -479,13 +482,48 @@ fn failed_replacement_preserves_existing_content_and_cleans_up() {
         .open(&path)
         .unwrap();
     file.write_all(b"Original").unwrap();
-    assert!(save(&path, b"New").is_err());
+    assert!(save(&path, b"New", Format::Excel).is_err());
     drop(file);
     assert_eq!(fs::read(&path).unwrap(), b"Original");
-    save(&path, b"New").unwrap();
+    save(&path, b"New", Format::Excel).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"New");
     fs::remove_file(path).unwrap();
-    assert!(save(Path::new("target/test.db"), b"Wrong extension").is_err());
+    assert!(
+        save(
+            Path::new("target/test.db"),
+            b"Wrong extension",
+            Format::Excel
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn pdf_replacement_requires_the_right_extension_and_a_writable_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Général.PDF");
+    let bytes = b"%PDF-1.7\nexample\n%%EOF";
+    fs::write(&path, b"old").unwrap();
+    let lock = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert!(save(&path, bytes, Format::Pdf).is_err());
+    drop(lock);
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    for other in [
+        "orders.xlsx",
+        "workspace.db",
+        "orders.xlsx:extra.pdf",
+        "orders",
+    ] {
+        assert!(save(&dir.path().join(other), bytes, Format::Pdf).is_err());
+    }
+    save(&path, bytes, Format::Pdf).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[test]
@@ -493,7 +531,8 @@ fn failed_replacement_preserves_existing_content_and_cleans_up() {
 fn sample_workbook() {
     let path = workbook_path("store-list-sample");
     assert!(!path.exists());
-    let bytes = workbook::build(&sample::workspace(), &PrintOptions::default()).unwrap();
-    save(&path, &bytes).unwrap();
+    let bytes =
+        workbook::build(&sample::highlighted_workspace(), &PrintOptions::default()).unwrap();
+    save(&path, &bytes, Format::Excel).unwrap();
     println!("Generated {}", path.display());
 }

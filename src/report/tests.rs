@@ -61,7 +61,7 @@ fn master_separates_specials_and_excludes_backroom() {
     );
     assert!(!master.contains(&"Bread bags · small"));
     let back = data.list(2).unwrap().pages(&data, &PrintOptions::default());
-    assert!(labels(&back[0]).contains(&"1 S"));
+    assert!(labels(&back[0]).contains(&"1 SP"));
     assert!(labels(&back[0]).contains(&"Short"));
     assert!(!labels(&back[0]).contains(&"Country sourdough"));
 }
@@ -70,10 +70,7 @@ fn master_separates_specials_and_excludes_backroom() {
 fn wide_and_long_catalogues_paginate_without_dropping_or_duplicating_orders() {
     let mut data = Workspace::default();
     for id in 1..=7 {
-        data.stores.push(Store {
-            id,
-            name: format!("Store {id}"),
-        });
+        data.stores.push(Store::new(id, format!("Store {id}")));
     }
     for id in 1..=75 {
         data.products.push(Product {
@@ -97,7 +94,7 @@ fn wide_and_long_catalogues_paginate_without_dropping_or_duplicating_orders() {
         pages
             .iter()
             .flat_map(labels)
-            .filter(|&s| s == "11 S")
+            .filter(|&s| s == "11 SP")
             .count(),
         75
     );
@@ -167,7 +164,7 @@ fn filters_keep_specials_and_check_stores_per_list() {
     assert!(
         labels(&inside[0])
             .windows(3)
-            .any(|row| row == ["Harbour", "Country sourdough", "3 S"])
+            .any(|row| row == ["Harbour", "Country sourdough", "3 SP"])
     );
     assert!(
         labels(&back[0])
@@ -196,6 +193,15 @@ fn overlapping_lists_share_orders_and_total_each_product_just_once() {
     let mut data = crate::sample::workspace();
     data.orders.clear();
     data.products[0].lists.push(2);
+    data.lists[2].kind = ListKind::Packing {
+        shortage: true,
+        special_marker: "*".into(),
+        marker_style: MarkerStyle {
+            bold: true,
+            italic: false,
+            highlight: true,
+        },
+    };
     data.set_order(
         1,
         1,
@@ -224,10 +230,38 @@ fn overlapping_lists_share_orders_and_total_each_product_just_once() {
         hide_unordered_products: true,
         ..Default::default()
     };
-    for list in data.packing_lists() {
+    for (id, marked, legend) in [
+        (1, "5 SP", "By store   /   SP = on special"),
+        (
+            2,
+            "5 *",
+            "By store   /   * = on special   /   Mark shortages in the last column",
+        ),
+    ] {
+        let list = data.list(id).unwrap();
         let pages = list.pages(&data, &options);
         let rows = labels(&pages[0]);
-        assert!(rows.contains(&"5 S"));
+        assert!(rows.contains(&legend));
+        let mut marked_parts = 0;
+        for command in &pages[0].commands {
+            if let Command::Text {
+                text,
+                style: TextStyle::Marker { range, style },
+                ..
+            } = command
+            {
+                assert_eq!(&text[range.clone()], if id == 1 { "SP" } else { "*" });
+                assert_eq!(style.italic, id == 1);
+                assert_eq!(style.bold, id == 2);
+                marked_parts += 1;
+            }
+        }
+        // The key and each on-special quantity, never the regular order or totals.
+        assert_eq!(marked_parts, if id == 1 { 2 } else { 3 });
+        assert!(
+            rows.windows(3)
+                .any(|row| row == ["Country sourdough", marked, "3"])
+        );
         assert_eq!(rows.contains(&"Short"), list.shortage());
     }
     for (columns, sums) in [

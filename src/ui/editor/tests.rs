@@ -55,6 +55,38 @@ fn enter_advances_to_the_next_filtered_product_and_replaces_its_quantity() {
 }
 
 #[test]
+fn a_new_quantity_inherits_a_shared_special_without_changing_the_other_store() {
+    let ctx = Context::default();
+    configure(&ctx);
+    let mut editor = Editor::default();
+    let mut data = crate::sample::workspace();
+    data.stores[0].specials_group = Some("City".into());
+    data.stores[1].specials_group = Some("City".into());
+    data.orders.retain(|&(store, _), _| store != 1);
+    assert!(data.order(2, 5).special);
+    let other = data.order(2, 5);
+    frame(&ctx, &mut editor, &mut data, vec![]);
+    assert_eq!(data.order(1, 5), Order::default());
+    ctx.memory_mut(|m| m.request_focus(field_id(1, 5)));
+    for digit in ["1", "2"] {
+        frame(
+            &ctx,
+            &mut editor,
+            &mut data,
+            vec![Event::Text(digit.into())],
+        );
+    }
+    assert_eq!(
+        data.order(1, 5),
+        Order {
+            quantity: 12,
+            special: true
+        }
+    );
+    assert_eq!(data.order(2, 5), other);
+}
+
+#[test]
 fn decimal_typed_in_parts_cannot_turn_into_a_larger_special_order() {
     let ctx = Context::default();
     configure(&ctx);

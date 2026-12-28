@@ -10,16 +10,7 @@ fn sample() -> Workspace {
         sample: true,
         lists: legacy_lists(),
         imports: Default::default(),
-        stores: vec![
-            Store {
-                id: 16,
-                name: "North".into(),
-            },
-            Store {
-                id: 2,
-                name: "South".into(),
-            },
-        ],
+        stores: vec![Store::new(16, "North"), Store::new(2, "South")],
         products: vec![
             Product {
                 id: 24,
@@ -93,6 +84,66 @@ fn upgrading_the_manual_editor_keeps_saved_catalogue_and_quantities() {
     assert_eq!(reopened.load().unwrap(), Some(sample()));
     drop(reopened);
     std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn v5_backup_and_upgrade_keep_custom_lists_and_leave_stores_ungrouped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut data = sample();
+    data.lists[1].name = "Fresh produce".into();
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        for sql in &MIGRATIONS[..4] {
+            tx.execute_batch(sql).unwrap();
+        }
+        legacy_sample_rows(&tx);
+        tx.execute_batch(ADD_LISTS).unwrap();
+        tx.execute(
+            "UPDATE workspace SET revision=7, delivery=?1, sample=?2, lists=?3",
+            params![
+                data.delivery,
+                data.sample,
+                serde_json::to_string(&data.lists).unwrap()
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(Storage::read_backup(&path).unwrap(), data);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    let db = Storage::open(&path).unwrap();
+    assert_eq!(database_version(&db.db).unwrap(), MIGRATIONS.len());
+    assert_eq!(db.load().unwrap(), Some(data));
+    assert_eq!(db.revision.get(), 7);
+}
+
+#[test]
+fn specials_groups_round_trip_through_reopening_history_and_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut grouped = sample();
+    for store in &mut grouped.stores {
+        store.specials_group = Some("Coast".into());
+    }
+    grouped.stores.push(Store::new(3, "Central"));
+    Storage::open(&path).unwrap().save(&grouped).unwrap();
+
+    let mut db = Storage::open(&path).unwrap();
+    assert_eq!(db.load().unwrap().unwrap(), grouped);
+    let backup = db.create_backup().unwrap();
+    let mut separate = grouped.clone();
+    for store in &mut separate.stores {
+        store.specials_group = None;
+    }
+    db.save_archived(&separate, "Changed store groups").unwrap();
+    assert_eq!(db.load().unwrap(), Some(separate));
+    let run = db.history().unwrap()[0].id;
+    assert_eq!(db.archived_order(run).unwrap(), grouped);
+    assert_eq!(Storage::read_backup(&backup).unwrap(), grouped);
 }
 
 #[test]

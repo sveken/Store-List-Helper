@@ -9,7 +9,7 @@ use windows_sys::{
 };
 
 use super::{Dc, HEIGHT, Page, Rect, WIDTH};
-use crate::report::{Align, Command};
+use crate::report::{Align, Command, TextStyle};
 
 // Bitmaps and fonts must be deselected before they can be deleted.
 struct Selected<'a> {
@@ -33,6 +33,28 @@ impl<'a> Selected<'a> {
             object,
             previous,
         })
+    }
+
+    fn font(dc: &'a Dc, size: i32, bold: bool, italic: bool) -> Result<Self, String> {
+        let font = unsafe {
+            CreateFontW(
+                -size,
+                0,
+                0,
+                0,
+                if bold { FW_BOLD } else { FW_NORMAL } as i32,
+                u32::from(italic),
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                OUT_DEFAULT_PRECIS as u32,
+                CLIP_DEFAULT_PRECIS as u32,
+                ANTIALIASED_QUALITY as u32,
+                DEFAULT_PITCH as u32,
+                w!("Segoe UI"),
+            )
+        };
+        Self::new(dc, font)
     }
 }
 
@@ -109,10 +131,11 @@ pub(super) fn draw(dc: &Dc, paper: Rect, page: &Page) -> Result<(), String> {
     }
     for command in &page.commands {
         match command {
-            Command::Fill { rect, gray } => {
+            Command::Fill { rect, rgb } => {
                 // Some print drivers replay every DC_BRUSH fill in the final colour.
                 // A solid brush records the intended shade with each rectangle.
-                let brush = unsafe { CreateSolidBrush(u32::from(*gray) * 0x010101) };
+                let [r, g, b] = *rgb;
+                let brush = unsafe { CreateSolidBrush(u32::from_le_bytes([r, g, b, 0])) };
                 if brush.is_null() {
                     return Err("Windows could not create a page brush.".into());
                 }
@@ -126,7 +149,7 @@ pub(super) fn draw(dc: &Dc, paper: Rect, page: &Page) -> Result<(), String> {
                 rect,
                 text,
                 height,
-                bold,
+                style,
                 align,
                 gray,
             } => {
@@ -136,7 +159,7 @@ pub(super) fn draw(dc: &Dc, paper: Rect, page: &Page) -> Result<(), String> {
                 if unsafe { SetTextColor(dc.0, u32::from(*gray) * 0x010101) } == CLR_INVALID {
                     return Err("Windows could not set the text colour.".into());
                 }
-                draw_text(dc, bounds(*rect), text, y(*height) - paper.y, *bold, *align)?;
+                draw_text(dc, bounds(*rect), text, y(*height) - paper.y, style, *align)?;
             }
         }
     }
@@ -148,53 +171,71 @@ fn draw_text(
     mut rect: RECT,
     text: &str,
     height: i32,
-    bold: bool,
+    style: &TextStyle,
     align: Align,
 ) -> Result<(), String> {
-    let text: Vec<_> = text.encode_utf16().collect();
-    let count = i32::try_from(text.len()).map_err(|_| "Text is too long to print.")?;
-    let flags = DT_VCENTER
-        | DT_SINGLELINE
-        | DT_NOPREFIX
-        | match align {
-            Align::Left => DT_LEFT,
-            Align::Center => DT_CENTER,
-            Align::Right => DT_RIGHT,
-        };
+    // Split at UTF-8 boundaries before encoding. Measure and fit the whole
+    // line together so the marker stays beside the number in narrow columns.
+    let parts = match style {
+        TextStyle::Marker { range, style } => [
+            (&text[..range.start], None),
+            (&text[range.clone()], Some(*style)),
+            (&text[range.end..], None),
+        ],
+        _ => [(text, None), ("", None), ("", None)],
+    };
+    let parts = parts.map(|(s, marker)| (s.encode_utf16().collect::<Vec<_>>(), marker));
+    let flags = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_LEFT;
     let width = rect.right - rect.left;
     let available = rect.bottom - rect.top;
     let mut size = height.clamp(1, available);
     loop {
-        let font = unsafe {
-            CreateFontW(
-                -size,
-                0,
-                0,
-                0,
-                if bold { FW_BOLD } else { FW_NORMAL } as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                ANTIALIASED_QUALITY as u32,
-                DEFAULT_PITCH as u32,
-                w!("Segoe UI"),
-            )
-        };
-        let _font = Selected::new(dc, font)?;
+        let _base = Selected::font(dc, size, matches!(style, TextStyle::Bold), false)?;
+        let mut offsets = [0; 3];
         let mut extent = SIZE::default();
-        if unsafe { GetTextExtentPoint32W(dc.0, text.as_ptr(), count, &mut extent) } == 0 {
-            return Err("Windows could not measure the page text.".into());
+        for ((text, marker), offset) in parts.iter().zip(&mut offsets) {
+            if text.is_empty() {
+                continue;
+            }
+            let _font = marker
+                .map(|s| Selected::font(dc, size, s.bold, s.italic))
+                .transpose()?;
+            let count = i32::try_from(text.len()).map_err(|_| "Text is too long to print.")?;
+            let mut part = SIZE::default();
+            if unsafe { GetTextExtentPoint32W(dc.0, text.as_ptr(), count, &mut part) } == 0 {
+                return Err("Windows could not measure the page text.".into());
+            }
+            *offset = extent.cx;
+            extent.cx += part.cx;
+            extent.cy = extent.cy.max(part.cy);
+            if marker.is_some_and(|s| s.italic) && parts[2].0.is_empty() {
+                // Allow for italic strokes extending past the last glyph's advance.
+                extent.cx += (size + 5) / 6;
+            }
         }
         if size > 1 && (extent.cx > width || extent.cy > available) {
             let fit = (width as f64 / extent.cx as f64).min(available as f64 / extent.cy as f64);
             size = ((size as f64 * fit) as i32).clamp(1, size - 1);
             continue;
         }
-        if unsafe { DrawTextW(dc.0, text.as_ptr(), count, &mut rect, flags) } == 0 {
-            return Err("Windows could not draw the page text.".into());
+        let remaining = (width - extent.cx).max(0);
+        let left = rect.left
+            + match align {
+                Align::Left => 0,
+                Align::Center => remaining / 2,
+                Align::Right => remaining,
+            };
+        for ((text, marker), offset) in parts.iter().zip(offsets) {
+            if text.is_empty() {
+                continue;
+            }
+            let _font = marker
+                .map(|s| Selected::font(dc, size, s.bold, s.italic))
+                .transpose()?;
+            rect.left = left + offset;
+            if unsafe { DrawTextW(dc.0, text.as_ptr(), text.len() as i32, &mut rect, flags) } == 0 {
+                return Err("Windows could not draw the page text.".into());
+            }
         }
         return Ok(());
     }

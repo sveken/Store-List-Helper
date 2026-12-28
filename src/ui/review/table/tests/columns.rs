@@ -53,7 +53,7 @@ fn clicking_columns_and_adjusting_the_preview_edits_only_on_use_scan() {
     let ctx = Context::default();
     let mut app = manual::manual_app(&ctx, false);
     app.data.imports.pending[0]
-        .set_manual_item(0, &app.data.products[0], "6".into(), true)
+        .set_manual_item(0, &app.data.products[0], "6".into(), Some(true))
         .unwrap();
     let before = app.data.clone();
     let page = open(&ctx, &mut app);

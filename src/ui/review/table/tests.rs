@@ -2,25 +2,19 @@ use super::*;
 use crate::{
     import, sample,
     storage::Storage,
-    ui::{App, Dialog},
+    ui::{App, Dialog, test_support::*},
 };
-use egui::{Context, Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Shape};
+use egui::{Context, Event, FullOutput, Modifiers, PointerButton, Pos2, Shape};
 use std::path::Path;
 
 mod columns;
 mod manual;
 mod workflow;
 
-fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
-    let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(920., 570.))),
-        events,
-        ..Default::default()
-    };
+fn review_app(ctx: &Context, data: crate::model::Workspace, storage: Storage) -> App {
+    let mut app = App::new(ctx, data, storage);
     app.step = crate::ui::Step::Review;
-    ctx.run(input, |ctx| {
-        eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest())
-    })
+    app
 }
 
 #[test]
@@ -31,7 +25,7 @@ fn entering_a_quantity_skips_excluded_rows_and_replaces_the_estimate() {
     let order = import::paste("4 x Rye loaf\n8 x Oat loaf\n12 x Baguette").unwrap();
     data.imports.queue("list.txt".into(), order).unwrap();
     data.imports.pending[0].rows[1].choice = Choice::Skip;
-    let mut app = App::new(&ctx, data, Storage::open(Path::new(":memory:")).unwrap());
+    let mut app = review_app(&ctx, data, Storage::open(Path::new(":memory:")).unwrap());
     frame(&ctx, &mut app, vec![]);
     ctx.memory_mut(|m| m.request_focus(quantity_id(0, 0)));
     let enter = |modifiers| Event::Key {
@@ -60,7 +54,7 @@ fn a_quantity_can_be_corrected_digit_by_digit_in_the_issues_filter() {
     data.imports.pending[0].store = Some(1);
     data.imports.pending[0].rows[0].quantity.clear();
     let storage = Storage::open(Path::new(":memory:")).unwrap();
-    let mut app = App::new(&ctx, data, storage);
+    let mut app = review_app(&ctx, data, storage);
     app.review.filter = Filter::Issues;
     frame(&ctx, &mut app, vec![]);
     ctx.memory_mut(|m| m.request_focus(quantity_id(0, 0)));
@@ -107,47 +101,9 @@ fn suggestion_app(ctx: &Context) -> (App, i64) {
     draft.checked = true;
     draft.rows[0].quantity = "7".into();
     draft.rows[0].special = false;
-    let mut app = App::new(ctx, data, Storage::open(Path::new(":memory:")).unwrap());
+    let mut app = review_app(ctx, data, Storage::open(Path::new(":memory:")).unwrap());
     app.review.filter = Filter::Issues;
     (app, product)
-}
-
-fn text_rect(output: &FullOutput, label: &str) -> Rect {
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            Shape::Text(text) if text.galley.text() == label => {
-                assert!(!text.galley.elided, "Truncated text: {label}");
-                let rect = text.visual_bounding_rect();
-                clipped.clip_rect.contains_rect(rect).then_some(rect)
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("Could not see {label}"))
-}
-
-fn click(ctx: &Context, app: &mut App, pos: Pos2) {
-    for pressed in [true, false] {
-        frame(
-            ctx,
-            app,
-            vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                },
-            ],
-        );
-    }
-}
-
-fn click_label(ctx: &Context, app: &mut App, label: &str) {
-    let output = frame(ctx, app, vec![]);
-    click(ctx, app, text_rect(&output, label).center());
 }
 
 #[test]

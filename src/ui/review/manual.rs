@@ -1,13 +1,13 @@
 use crate::{
     import::{Choice, Draft, MAX_LINES, Row},
-    model::Product,
+    model::{Product, Workspace},
     ui::{quantity, theme::*},
 };
 use eframe::egui::{
     Align, Align2, Checkbox, Id, Label, Layout, Rect, ScrollArea, Sense, TextEdit, Ui, UiBuilder,
     pos2, vec2,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct ManualEntry {
@@ -33,10 +33,15 @@ impl ManualEntry {
         ui: &mut Ui,
         file: usize,
         page: usize,
-        draft: &mut Draft,
-        products: &[Product],
+        data: &mut Workspace,
         focus: Option<usize>,
     ) -> PageEdit {
+        let shared = data.imports.pending[file]
+            .store
+            .map(|store| data.shared_specials(store))
+            .unwrap_or_default();
+        let draft = &mut data.imports.pending[file];
+        let products = &data.products;
         ui.horizontal(|ui| {
             ui.label(strong("Manual entry", 17.0));
             ui.checkbox(&mut self.entered_only, "Entered only");
@@ -83,7 +88,7 @@ impl ManualEntry {
             .or_else(|| quantity::next(ui, visible.iter().map(|p| field(p.id))));
 
         let full = draft.rows.len() >= MAX_LINES;
-        let columns = Columns::heading(ui);
+        let columns = Columns::heading(ui, shared);
         let mut edits = Vec::new();
         ScrollArea::vertical()
             .id_salt(("page products", file, page, &query, self.entered_only))
@@ -171,15 +176,17 @@ impl ManualEntry {
 struct Columns {
     order: f32,
     special: f32,
+    shared: HashSet<i64>,
 }
 
 impl Columns {
-    fn heading(ui: &mut Ui) -> Self {
+    fn heading(ui: &mut Ui, shared: HashSet<i64>) -> Self {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
         ui.painter().rect_filled(rect, 4, CANVAS);
         let columns = Self {
             order: rect.right() - 103.,
             special: rect.right() - 39.,
+            shared,
         };
         for (label, x, align) in [
             ("Product", rect.left() + 5., Align2::LEFT_CENTER),
@@ -200,7 +207,7 @@ impl Columns {
         row: Option<&Row>,
         focus: bool,
         full: bool,
-    ) -> Option<(String, bool)> {
+    ) -> Option<(String, Option<bool>)> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
         if !ui.is_rect_visible(rect) && !focus && !ui.memory(|m| m.has_focus(id)) {
             return None;
@@ -229,7 +236,8 @@ impl Columns {
         .on_hover_text(&product.name);
 
         let mut value = row.map(|r| r.quantity.clone()).unwrap_or_default();
-        let mut special = row.is_some_and(|r| r.special);
+        let shared = self.shared.contains(&product.id);
+        let mut special = row.map_or(shared, |r| r.on_special(shared));
         let mut cells = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
         if full && row.is_none() {
             cells.disable();
@@ -250,6 +258,6 @@ impl Columns {
             Rect::from_center_size(pos2(self.special, y), vec2(26., 26.)),
             Checkbox::without_text(&mut special),
         );
-        (response.changed() || mark.changed()).then_some((value, special))
+        (response.changed() || mark.changed()).then_some((value, mark.changed().then_some(special)))
     }
 }

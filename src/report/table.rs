@@ -1,5 +1,6 @@
+use super::TextStyle::{Bold, Regular};
 use super::{Align, LEFT, Layout, List, Page, Product, Rect, Store, WIDTH, Workspace, store_codes};
-use crate::model::TotalColumn;
+use crate::model::{ListKind, TotalColumn};
 
 const TOP: i32 = 297;
 const HEAD: i32 = 58;
@@ -10,6 +11,8 @@ const ROW: i32 = 66;
 const REPEATED_HEAD: i32 = 43;
 const TOTAL_GAP: i32 = 11;
 const TOTAL_HEAD: i32 = 48;
+const HEADER_GRAY: [u8; 3] = [202; 3];
+const STRIPE_GRAY: [u8; 3] = [227; 3];
 
 /// Horizontal geometry shared by the header, products, quantities and rules.
 struct Grid {
@@ -44,12 +47,21 @@ impl Grid {
         }
     }
 
-    fn cell(&self, i: usize, y: i32, h: i32) -> Rect {
+    fn cell_bounds(&self, i: usize, y: i32, h: i32) -> Rect {
         Rect {
-            x: self.edges[i] + 4,
+            x: self.edges[i],
             y,
-            w: self.edges[i + 1] - self.edges[i] - 8,
+            w: self.edges[i + 1] - self.edges[i],
             h,
+        }
+    }
+
+    fn cell(&self, i: usize, y: i32, h: i32) -> Rect {
+        let bounds = self.cell_bounds(i, y, h);
+        Rect {
+            x: bounds.x + 4,
+            w: bounds.w - 8,
+            ..bounds
         }
     }
 
@@ -62,16 +74,16 @@ impl Grid {
                     w: 2,
                     h: bottom - top,
                 },
-                176,
+                [176; 3],
             );
         }
     }
 
     fn headings(&self, page: &mut Page, labels: &[String], y: i32, height: i32) {
-        page.fill(self.band(y, height), 225);
-        page.text(self.label(y, height), "Product", 31, true, Align::Left);
+        page.fill(self.band(y, height), HEADER_GRAY);
+        page.text(self.label(y, height), "Product", 31, Bold, Align::Left);
         for (i, label) in labels.iter().enumerate() {
-            page.text(self.cell(i, y, height), label, 29, true, Align::Center);
+            page.text(self.cell(i, y, height), label, 29, Bold, Align::Center);
         }
     }
 }
@@ -135,10 +147,44 @@ impl Page {
                     y += REPEATED_HEAD;
                 }
                 if i % 2 == 1 {
-                    self.fill(grid.band(y, row), 244);
+                    self.fill(grid.band(y, row), STRIPE_GRAY);
                 }
-                self.text(grid.label(y, row), &product.name, font, false, Align::Left);
-                if list.is_totals() {
+                self.text(
+                    grid.label(y, row),
+                    &product.name,
+                    font,
+                    Regular,
+                    Align::Left,
+                );
+                if let ListKind::Packing {
+                    special_marker,
+                    marker_style,
+                    ..
+                } = &list.kind
+                {
+                    for (j, store) in stores.iter().enumerate() {
+                        let order = data.order(store.id, product.id);
+                        totals[j] += u64::from(order.quantity);
+                        if order.quantity == 0 {
+                            continue;
+                        }
+                        let cell = grid.cell(j, y, row);
+                        if order.special {
+                            if marker_style.highlight {
+                                self.fill(grid.cell_bounds(j, y, row), super::SPECIAL_YELLOW);
+                            }
+                            self.marked_text(
+                                cell,
+                                [&format!("{} ", order.quantity), special_marker, ""],
+                                font,
+                                *marker_style,
+                                Align::Center,
+                            );
+                        } else {
+                            self.text(cell, order.quantity, font, Regular, Align::Center);
+                        }
+                    }
+                } else {
                     let (regular, special) = data.totals(product.id);
                     for (j, &column) in list.columns().iter().enumerate() {
                         let value = column.value(regular, special);
@@ -148,33 +194,22 @@ impl Page {
                                 grid.cell(j, y, row),
                                 value,
                                 font,
-                                column == TotalColumn::Total,
-                                Align::Center,
-                            );
-                        }
-                    }
-                } else {
-                    for (j, store) in stores.iter().enumerate() {
-                        let order = data.order(store.id, product.id);
-                        totals[j] += u64::from(order.quantity);
-                        if order.quantity != 0 {
-                            let suffix = if order.special { " S" } else { "" };
-                            self.text(
-                                grid.cell(j, y, row),
-                                format!("{}{suffix}", order.quantity),
-                                font,
-                                order.special,
+                                if column == TotalColumn::Total {
+                                    Bold
+                                } else {
+                                    Regular
+                                },
                                 Align::Center,
                             );
                         }
                     }
                 }
                 y += row;
-                self.fill(grid.band(y - 1, 1), 177);
+                self.fill(grid.band(y - 1, 1), [177; 3]);
             }
             grid.rules(self, TOP, y);
-            self.fill(grid.band(TOP, 4), 26);
-            self.fill(grid.band(y - 2, 2), 52);
+            self.fill(grid.band(TOP, 4), [26; 3]);
+            self.fill(grid.band(y - 2, 2), [52; 3]);
             if !split && show_totals {
                 self.totals(&grid, y, &totals);
             }
@@ -196,23 +231,23 @@ impl Page {
             }
             let grid = Grid::new(LEFT, WIDTH, 260, labels.len());
             let y = BODY + lines as i32 * row + extra + TOTAL_GAP;
-            self.fill(grid.band(y, TOTAL_HEAD), 225);
+            self.fill(grid.band(y, TOTAL_HEAD), HEADER_GRAY);
             for (i, label) in labels.iter().enumerate() {
-                self.text(grid.cell(i, y, TOTAL_HEAD), label, 29, true, Align::Center);
+                self.text(grid.cell(i, y, TOTAL_HEAD), label, 29, Bold, Align::Center);
             }
             if show_totals {
                 self.totals(&grid, y + TOTAL_HEAD, &totals);
             } else {
-                self.text(grid.label(y, TOTAL_HEAD), "Stores", 29, true, Align::Left);
+                self.text(grid.label(y, TOTAL_HEAD), "Stores", 29, Bold, Align::Left);
             }
             grid.rules(self, y, y + TOTAL_HEAD + total_height);
         }
     }
 
     fn totals(&mut self, grid: &Grid, y: i32, totals: &[u64]) {
-        self.text(grid.label(y, ROW), "Page total", 34, true, Align::Left);
+        self.text(grid.label(y, ROW), "Page total", 34, Bold, Align::Left);
         for (i, total) in totals.iter().enumerate() {
-            self.text(grid.cell(i, y, ROW), total, 36, true, Align::Center);
+            self.text(grid.cell(i, y, ROW), total, 36, Bold, Align::Center);
         }
     }
 }

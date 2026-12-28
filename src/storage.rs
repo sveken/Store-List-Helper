@@ -93,7 +93,19 @@ const ADD_LISTS: &str = "
     PRAGMA user_version = 5;
 ";
 
-const MIGRATIONS: [&str; 5] = [SCHEMA, ADD_IMPORTS, ADD_HISTORY, ADD_LAYOUTS, ADD_LISTS];
+const ADD_SPECIALS_GROUP: &str = "
+    ALTER TABLE stores ADD COLUMN specials_group TEXT;
+    PRAGMA user_version = 6;
+";
+
+const MIGRATIONS: [&str; 6] = [
+    SCHEMA,
+    ADD_IMPORTS,
+    ADD_HISTORY,
+    ADD_LAYOUTS,
+    ADD_LISTS,
+    ADD_SPECIALS_GROUP,
+];
 
 fn sqlite_error(error: rusqlite::Error) -> String {
     format!("Local database error ({error})")
@@ -274,12 +286,18 @@ fn read_rows(tx: &Transaction<'_>, version: usize) -> rusqlite::Result<(i64, Wor
             lists,
         ))
     })?;
+    let store_rows = if version < 6 {
+        "SELECT id, name, NULL FROM stores ORDER BY position"
+    } else {
+        "SELECT id, name, specials_group FROM stores ORDER BY position"
+    };
     let stores = tx
-        .prepare("SELECT id, name FROM stores ORDER BY position")?
+        .prepare(store_rows)?
         .query_map([], |row| {
             Ok(Store {
                 id: row.get(0)?,
                 name: row.get(1)?,
+                specials_group: row.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -329,9 +347,16 @@ fn replace_catalogue_and_orders(
     workspace: &Workspace,
 ) -> rusqlite::Result<()> {
     tx.execute_batch("DELETE FROM orders; DELETE FROM products; DELETE FROM stores;")?;
-    let mut stores = tx.prepare("INSERT INTO stores (id, position, name) VALUES (?1, ?2, ?3)")?;
+    let mut stores = tx.prepare(
+        "INSERT INTO stores (id, position, name, specials_group) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for (position, store) in workspace.stores.iter().enumerate() {
-        stores.execute(params![store.id, position, store.name])?;
+        stores.execute(params![
+            store.id,
+            position,
+            store.name,
+            store.specials_group
+        ])?;
     }
     let mut products =
         tx.prepare("INSERT INTO products (id, position, name, lists) VALUES (?1, ?2, ?3, ?4)")?;

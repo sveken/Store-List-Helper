@@ -1,6 +1,6 @@
 mod view;
 
-use super::{PrintSelection, theme::*};
+use super::{Destination, PrintSelection, theme::*};
 use crate::{
     model::Workspace,
     report::{Layouts, PrintOptions},
@@ -59,6 +59,7 @@ impl History {
                             layouts: layouts.clone(),
                             ..Default::default()
                         },
+                        Destination::Printer,
                     ));
                     return (true, false);
                 }

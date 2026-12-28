@@ -127,6 +127,10 @@ fn new_day_after_restart_keeps_catalogue_and_matches_without_the_original_workbo
 fn starting_from_output_resets_only_the_order_and_avoids_empty_history_records() {
     use crate::report::{Layout, ProductColumns};
     let mut data = crate::sample::workspace();
+    data.orders.retain(|&(store, _), _| store != 2);
+    data.stores[0].specials_group = Some("North".into());
+    data.stores[1].specials_group = Some("North".into());
+    assert!(data.shared_specials(2).contains(&3));
     data.sample = false;
     let mut storage = Storage::open(std::path::Path::new(":memory:")).unwrap();
     storage.save(&data).unwrap();
@@ -144,6 +148,7 @@ fn starting_from_output_resets_only_the_order_and_avoids_empty_history_records()
     assert_eq!(app.data.products, data.products);
     assert_eq!(app.data.stores, data.stores);
     assert!(app.data.orders.is_empty());
+    assert!(app.data.shared_specials(2).is_empty());
     assert_eq!(app.preview.options().layouts.get(1), layout);
     assert!(
         app.output_ready(),

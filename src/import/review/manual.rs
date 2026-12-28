@@ -110,7 +110,7 @@ impl Draft {
         page: usize,
         product: &Product,
         quantity: String,
-        special: bool,
+        special_change: Option<bool>,
     ) -> Result<(), String> {
         if !self.is_manual_page(page) {
             return Err("Choose a page that needs manual entry.".into());
@@ -124,7 +124,9 @@ impl Draft {
             }
         } else if let Some(index) = existing {
             self.rows[index].quantity = quantity;
-            self.rows[index].special = special;
+            if let Some(value) = special_change {
+                self.rows[index].set_special(value);
+            }
         } else {
             if self.rows.len() >= MAX_LINES {
                 return Err("This order has reached the limit of 2,000 lines.".into());
@@ -136,10 +138,12 @@ impl Draft {
                     ..Line::default()
                 },
                 quantity,
-                special,
+                special: special_change.unwrap_or(false),
+                special_edited: special_change.is_some(),
                 choice: Choice::Product(product.id),
                 scope: Some(Scope::Once),
                 special_verified: false,
+                verified_inherited: false,
             });
         }
         self.reviewed_pages.remove(&page);

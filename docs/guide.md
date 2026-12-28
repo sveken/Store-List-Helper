@@ -134,6 +134,33 @@ alone never assigns a product. Exact names can fill automatically. Use
 Once the queue is empty, use the order sheet for phone orders, additional
 products or final adjustments. A blank or zero clears a manual quantity.
 
+## Sharing specials
+
+By default, **On special** applies to one product at one store. The totals
+sheet adds up the special quantities across stores.
+
+1. Open **Catalogue → Stores**. In the first store’s **Specials group**
+   menu, enter a name such as **Coast** and choose **Create**.
+2. Select **Coast** for the other stores that share those specials. Leave
+   independent stores on **This store only** or create another group.
+3. Choose **Save catalogue**. If any member already has a product on
+   special, saving marks that product for all members that ordered it.
+   Check the number of affected lines before saving.
+
+Each store keeps its own quantities. On the order sheet, ticking or
+unticking a product updates the whole group. A store that orders it later
+inherits the tick while another member still has it on special. Clearing
+a quantity removes only that store’s order for the product.
+
+In **Scan & fix**, check the group name, members and ticks. An unmarked
+line inherits a group special. Untick it to clear that special for the
+group. Changes take effect when you apply the order. Skipped lines leave
+other stores unchanged. If a shared tick changes after you checked an
+unclear mark, **Verify flag** appears again.
+
+To stop sharing, choose **This store only** and save. Existing ticks stay
+in place. **New day** keeps the groups and clears the day’s orders and ticks.
+
 ## List Manager
 
 Open **List Manager** from Import or **Catalogue**. Pick a list on the left
@@ -144,6 +171,13 @@ to rename it or use **Up** and **Down** to change the print order.
   blank column to mark shortages by hand. **On this list** shows just its
   members. One product can belong to several lists and shares one order
   quantity per store across them.
+- **Special marker** sets the label after a special quantity on each
+  packing list. Four packs on special appear as 4 *SP* by default.
+  Tick or clear **Italic** and **Bold** to style just the marker in the
+  preview and printout. The quantity stays regular. Use 1–4 letters or
+  the symbols `*`, `#`, `!` and `+`. Enter `S` to use the old label.
+  Tick **Yellow highlight** to colour the entire cell behind the quantity
+  and marker on this packing list. The option is off by default.
 - **+ Totals list** starts with all current packing lists selected. Choose
   one or more sources and keep any combination of **Regular (Quantity)**,
   **On Special** and **Total**. A special goes entirely into On Special.
@@ -165,7 +199,7 @@ delivery label and store totals. Click a store to edit its order.
 
 In the original Excel template, **Master** totals **Inside** quantities
 across stores and **Backroom** includes a **Short** column. You can change
-all three lists. Packing lists mark specials with an S.
+all three lists in [List Manager](#list-manager).
 
 - Select a tab or choose a list from the menu. Set **Fit to one A4 page**
   and **Product columns**.
@@ -182,19 +216,43 @@ all three lists. Packing lists mark specials with an S.
   six stores per page. Very long or wide lists continue on extra pages
   even with fitting on. Check the page count before printing.
 - **Hide unordered products** and **Hide empty stores** apply to all
-  lists. Choose **Print lists** (Ctrl+P), select the lists and choose a
-  Windows printer. For a PDF, choose **Microsoft Print to PDF**.
+  lists, including PDF and Excel exports.
+
+### Print, save or email a PDF
+
+Choose an action, then tick the lists you need. You can switch between
+printing, saving and email without losing your selection.
+
+- **Print lists** (Ctrl+P) opens the list chooser. Select **Choose printer**.
+- **Export PDF** saves the selected lists in one file. Choose **Save as**
+  and pick a folder. To print on another computer, open the PDF and choose
+  **A4**, **Portrait** and **Actual size** (100%).
+- **Email PDF** opens a new message in your default Windows desktop mail
+  app. To use classic Outlook, set it as your default mail app.
+  Choose **Create email**, check the attached PDF, add the recipients and
+  send it yourself. The subject includes the delivery label if you entered
+  one. For webmail, save the PDF and attach it manually.
+
+Both PDF options use **Microsoft Print to PDF** on the computer creating
+the file. They keep the same page breaks, totals, special markers and
+highlighting as the print preview. The recipient only needs a PDF reader.
+If the mail app cannot open, choose **Save PDF** to keep the same file.
+
+### Excel
 
 **Export Excel** writes a new `.xlsx` snapshot with numeric values. Both
 filters apply. The report tabs use the selected A4 layouts. If stores span
 multiple page widths, Excel uses one product column so the product names
 can repeat on every page. Excel handles page breaks and scaling. Select
 just the report tabs to print them without the separate store tabs.
-Store tabs keep regular and special quantities in separate columns.
+Packing tabs keep the marker plain in numeric cells so you can still add
+the quantities. The print footer shows the chosen marker style. Store
+tabs keep regular and special quantities in separate columns.
 The workbook has no macros or live formulas. A hidden **_List Manager**
-sheet remembers the exported catalogue, list memberships and column choices,
-including original names if Excel required shorter tabs. To reuse the full
-catalogue, turn both filters off before exporting and keep the sheets intact.
+sheet remembers the exported catalogue, specials groups, special markers,
+list memberships and column choices, including original names if Excel
+required shorter tabs. To reuse the full catalogue, turn both filters off
+before exporting and keep the sheets intact.
 Re-importing the workbook sets up lists and products without importing orders.
 Filtered exports include only the selected products and stores.
 
@@ -245,8 +303,9 @@ distribution ZIP separate from your working copy.
   products, lists and saved matches carry forward. Pending files stay with the old
   day. The optional delivery label appears on lists and is searchable.
 - Choose **View** to check previous quantities without changing the active
-  day. **Print this day** reprints completed lists with all stores and
-  products. To finish a waiting import from a previous day, choose **Restore**.
+  day. **Print or export** lets you print, save or email completed lists
+  with all stores and products. To finish a waiting import from a previous
+  day, choose **Restore**.
   Confirming a restore replaces the active workspace, including pending
   reviews, catalogue and saved matches.
 - **History → Other saves** holds the previous workspace before a store order
@@ -267,7 +326,7 @@ Click the version number at the bottom right to check for updates or
 change **Automatically check once a day**. This setting and the time of
 the last automatic check are stored in `data/updates.json`. When enabled,
 the app asks GitHub for the latest stable release in the background. GitHub
-receives a normal HTTPS request. Orders, scans and filenames stay local.
+receives a normal HTTPS request. Update checks exclude orders, scans and filenames.
 You can work offline and retry a failed check later.
 
 Select **Update available** to read the release notes. Finish any import,
@@ -302,9 +361,10 @@ cargo test --release --locked packaged_zip_matches_updater -- --ignored
 ```
 
 The optional Windows tests use local English OCR and **Microsoft Print to
-PDF**. The printing test only targets that virtual printer. The workbook
-test writes a fictional workbook in `target/`. Packaging builds a portable
-folder and an unsigned ZIP under `dist/` from an explicit list of files.
+PDF**. The printing tests use only that virtual printer and simulate the
+email app. The workbook test writes a fictional workbook in `target/`.
+Packaging builds a portable folder and an unsigned ZIP under `dist/` from
+an explicit list of files.
 The release workflow signs the ZIP and attaches it to a GitHub draft.
 
 `assets/digits.bin` contains model weights trained solely on synthetic pen

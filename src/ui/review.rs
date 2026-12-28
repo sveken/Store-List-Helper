@@ -121,6 +121,9 @@ impl App {
                             if scanned { " estimated" } else { "" }
                         )));
                     }
+                    if let Some(store) = draft.store {
+                        super::catalogue::specials_notice(ui, &self.data.stores, store);
+                    }
                 });
             });
             let pending = draft.pending_manual_pages().next();
@@ -253,8 +256,14 @@ impl App {
             .filter(|((s, _), _)| *s == store.id)
             .map(|(_, o)| u64::from(o.quantity))
             .sum();
+        let sharing = match &store.specials_group {
+            Some(group) => format!(
+                "Specials for the included items also update the “{group}” group. Other stores’ quantities stay the same."
+            ),
+            None => "Other stores are unaffected.".to_owned(),
+        };
         let message = format!(
-            "{} already has {} entered. This replaces its entire order, including any manual changes. Other stores are unaffected.",
+            "{} already has {} entered. This replaces its entire order, including any manual changes. {sharing}",
             store.name,
             pack_count(total)
         );

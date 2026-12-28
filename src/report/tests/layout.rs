@@ -3,10 +3,7 @@ use super::*;
 fn catalogue(inside: i64, back: i64) -> Workspace {
     let mut data = Workspace::default();
     for id in 1..=6 {
-        data.stores.push(Store {
-            id,
-            name: format!("Market {id}"),
-        });
+        data.stores.push(Store::new(id, format!("Market {id}")));
     }
     for id in 1..=inside + back {
         data.products.push(Product {
@@ -94,7 +91,7 @@ fn full_lists_fit_one_sheet_each_and_keep_catalogue_order() {
                 );
                 assert!(text.windows(3).any(|w| w == ["Product 42", "7", "7"]));
             } else {
-                assert!(text.windows(2).any(|w| w == ["Product 42", "7 S"]));
+                assert!(text.windows(2).any(|w| w == ["Product 42", "7 SP"]));
                 assert!(
                     text.windows(7)
                         .any(|w| w == ["Page total", "3", "0", "0", "0", "0", "16"])
@@ -147,7 +144,7 @@ fn hiding_page_totals_gives_products_more_space_without_losing_store_codes_or_qu
             assert!(text.contains(&"Short"));
         } else {
             assert!(text.contains(&"S6 · Market 6"));
-            assert!(text.windows(2).any(|w| w == ["Product 42", "7 S"]));
+            assert!(text.windows(2).any(|w| w == ["Product 42", "7 SP"]));
         }
     }
 
@@ -247,7 +244,7 @@ fn column_and_fit_controls_are_independent_and_follow_filtering() {
     assert!(
         labels(&report.pages[0])
             .windows(3)
-            .any(|w| w == ["Market 4", "Product 83", "9999 S"])
+            .any(|w| w == ["Market 4", "Product 83", "9999 SP"])
     );
     assert!(data.list(2).unwrap().pages(&data, &filtered).is_empty());
 }
@@ -256,10 +253,7 @@ fn column_and_fit_controls_are_independent_and_follow_filtering() {
 fn very_large_lists_continue_on_numbered_pages_without_omitting_quantities() {
     let mut data = catalogue(181, 0);
     for id in 7..=11 {
-        data.stores.push(Store {
-            id,
-            name: format!("Market {id}"),
-        });
+        data.stores.push(Store::new(id, format!("Market {id}")));
     }
     for store in 1..=11 {
         for product in 1..=181 {
@@ -284,7 +278,7 @@ fn very_large_lists_continue_on_numbered_pages_without_omitting_quantities() {
             check_bounds(page);
             let lines = labels(page);
             assert!(lines.contains(&format!("Page {} of {expected}", i + 1).as_str()));
-            for quantity in lines.iter().filter_map(|s| s.strip_suffix(" S")) {
+            for quantity in lines.iter().filter_map(|s| s.strip_suffix(" SP")) {
                 counts[quantity.parse::<usize>().unwrap()] += 1;
             }
         }
