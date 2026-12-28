@@ -294,6 +294,12 @@ impl App {
 
 pub(super) fn queue_summary(draft: &Draft, review: &Review) -> String {
     let lines = line_count(draft.source_count());
+    if let Some(page) = draft.pending_manual_pages().next() {
+        if draft.rows.is_empty() {
+            return format!("Page {}   ·   Select columns or enter orders", page + 1);
+        }
+        return format!("Review page {}    ·    {lines}", page + 1);
+    }
     let counts = match draft.pages.len() {
         0 => format!("{lines}    ·    {}", pack_count(draft.original_total())),
         1 => format!("1 page    ·    {lines}"),
@@ -302,6 +308,8 @@ pub(super) fn queue_summary(draft: &Draft, review: &Review) -> String {
     let todo = review.todo();
     let action = if todo > 0 {
         format!("{todo} to check")
+    } else if draft.rows.is_empty() {
+        "No orders entered".into()
     } else if review.skipped == draft.rows.len() {
         "All skipped".into()
     } else if draft.requires_check() && !draft.checked {

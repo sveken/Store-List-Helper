@@ -31,8 +31,12 @@ totals sheet. The app counts each product once per totals sheet.
    or image files](docs/guide.md#input-formats), paste text with `Ctrl+V` or
    enter quantities manually.
 2. In **Scan & fix**, select the store and check products, quantities and
-   specials against the original. Review the totals and tick any required
-   check before choosing **Apply store order**. If an order already exists,
+   specials against the original. If the scanner misses the columns, choose
+   **Review page → Select columns**, click **Product** and **Order** on the
+   page, then **Scan again**. Check the preview before choosing **Use scan**.
+   You can also enter quantities beside the page.
+   Review the totals and tick any required check before choosing
+   **Apply store order**. If an order already exists,
    **Replace store order…** asks you to confirm the full replacement.
 3. Use **Print & output** to preview, print or export the lists.
 

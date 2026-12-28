@@ -1,3 +1,4 @@
+mod manual;
 mod rules;
 mod suggestions;
 use super::{Line, ParsedOrder, normalized, scan};
@@ -5,7 +6,7 @@ use crate::model::{Order, Product, Workspace};
 pub use rules::Scope;
 use rules::{Alias, Suggestion};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 pub use suggestions::SuggestionCache;
 
 pub type ProductNames = HashMap<String, Option<i64>>;
@@ -41,6 +42,8 @@ pub struct Draft {
     pub checked: bool,
     #[serde(default)]
     pub pages: Vec<scan::Page>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    reviewed_pages: BTreeSet<usize>,
     // Older drafts used one store-level checkbox.
     #[serde(default)]
     pub remember: bool,
@@ -109,7 +112,10 @@ impl Review {
 
 impl Draft {
     pub fn scope(&self, row: &Row) -> Scope {
-        if !matches!(row.choice, Choice::Product(_)) || row.source.name.trim().is_empty() {
+        if !matches!(row.choice, Choice::Product(_))
+            || row.source.manual_page.is_some()
+            || row.source.name.trim().is_empty()
+        {
             return Scope::Once;
         }
         row.scope.unwrap_or(if self.remember {
@@ -205,6 +211,7 @@ impl Draft {
                     }
                     Match::Chosen(id)
                 }
+                Choice::Auto if row.source.manual_page.is_some() => Match::Missing,
                 Choice::Auto => {
                     let name = normalized(&row.source.name);
                     let code = normalized(&row.source.code);
@@ -228,14 +235,16 @@ impl Draft {
             review.matches.push(matched);
         }
         for (index, (row, &matched)) in self.rows.iter().zip(&review.matches).enumerate() {
-            review.suggestions.push(if matched == Match::Missing {
-                data.imports
-                    .suggestion(&row.source)
-                    .or_else(|| cache.as_mut()?.suggest(&row.source))
-                    .filter(|id| !seen.contains(id))
-            } else {
-                None
-            });
+            review.suggestions.push(
+                if matched == Match::Missing && row.source.manual_page.is_none() {
+                    data.imports
+                        .suggestion(&row.source)
+                        .or_else(|| cache.as_mut()?.suggest(&row.source))
+                        .filter(|id| !seen.contains(id))
+                } else {
+                    None
+                },
+            );
             let issue = if matched == Match::Skipped {
                 review.skipped += 1;
                 None
@@ -265,7 +274,10 @@ impl Draft {
     }
 
     pub fn ready_for_check(&self, review: &Review) -> bool {
-        self.store.is_some() && review.todo() == 0 && review.skipped < self.rows.len()
+        self.store.is_some()
+            && review.todo() == 0
+            && review.skipped < self.rows.len()
+            && self.pending_manual_pages().next().is_none()
     }
 
     pub fn can_apply(&self, review: &Review) -> bool {
@@ -287,6 +299,25 @@ impl Draft {
 }
 
 impl Row {
+    fn from_import(source: Line) -> Self {
+        Self {
+            quantity: if source.quantity == 0 {
+                String::new()
+            } else {
+                source.quantity.to_string()
+            },
+            special: source.special,
+            choice: if source.blank() {
+                Choice::Skip
+            } else {
+                Choice::Auto
+            },
+            special_verified: false,
+            scope: None,
+            source,
+        }
+    }
+
     pub fn quantity(&self) -> Option<u32> {
         let number = self.quantity.trim();
         if !number.bytes().all(|b| b.is_ascii_digit()) {
@@ -328,21 +359,31 @@ impl Imports {
         self.pending.iter().try_for_each(Draft::verify_pages)
     }
 
-    pub fn queue(&mut self, filename: String, mut order: ParsedOrder) -> Result<(), String> {
-        let size = self
-            .pending
+    fn queued_page_bytes(&self) -> usize {
+        self.pending
             .iter()
             .flat_map(|d| &d.pages)
-            .chain(&order.pages)
             .map(scan::Page::bytes)
-            .sum::<usize>();
+            .sum()
+    }
+
+    pub fn queue(&mut self, filename: String, mut order: ParsedOrder) -> Result<(), String> {
+        order.validate()?;
+        let size =
+            self.queued_page_bytes() + order.pages.iter().map(scan::Page::bytes).sum::<usize>();
         if size > scan::QUEUE_LIMIT {
             return Err("Finish reviewing the waiting scans before adding more pages.".into());
         }
         let mut similar = false;
         for draft in &self.pending {
-            let same = draft.rows.len() == order.lines.len()
-                && draft.rows.iter().zip(&order.lines).all(|(row, line)| {
+            // Reimporting the same attachment must not discard manual entries.
+            let original = draft
+                .rows
+                .iter()
+                .filter(|row| row.source.manual_page.is_none());
+            let same = original.clone().count() == order.lines.len()
+                && (!order.lines.is_empty() || draft.pages == order.pages)
+                && original.zip(&order.lines).all(|(row, line)| {
                     let a = &row.source;
                     a.name == line.name
                         && a.code == line.code
@@ -361,32 +402,14 @@ impl Imports {
                 .warnings
                 .push("Similar file already waiting. Check the store and version.".into());
         }
-        let rows = order
-            .lines
-            .into_iter()
-            .map(|source| Row {
-                quantity: if source.quantity == 0 {
-                    String::new()
-                } else {
-                    source.quantity.to_string()
-                },
-                special: source.special,
-                choice: if source.blank() {
-                    Choice::Skip
-                } else {
-                    Choice::Auto
-                },
-                special_verified: false,
-                scope: None,
-                source,
-            })
-            .collect();
+        let rows = order.lines.into_iter().map(Row::from_import).collect();
         self.pending.push(Draft {
             filename,
             store: None,
             rows,
             warnings: order.warnings,
             pages: order.pages,
+            reviewed_pages: BTreeSet::new(),
             checked: false,
             remember: false,
         });
@@ -405,30 +428,32 @@ impl Imports {
     pub fn clear_product(&mut self, id: i64) {
         self.aliases.retain(|a| a.product != id);
         self.suggestions.retain(|s| s.product != id);
-        for row in self.pending.iter_mut().flat_map(|draft| &mut draft.rows) {
-            if row.choice == Choice::Product(id) {
-                row.choice = Choice::Auto;
-                row.scope = None;
+        for draft in &mut self.pending {
+            for row in &mut draft.rows {
+                if row.choice == Choice::Product(id) {
+                    row.choice = Choice::Auto;
+                    row.scope = None;
+                    if let Some(page) = row.source.manual_page {
+                        draft.reviewed_pages.remove(&page);
+                        draft.checked = false;
+                    }
+                }
             }
         }
     }
 
     pub fn validate(&self, stores: &HashSet<i64>, products: &HashSet<i64>) -> Result<(), String> {
-        if self
-            .pending
-            .iter()
-            .flat_map(|d| &d.pages)
-            .map(scan::Page::bytes)
-            .sum::<usize>()
-            > scan::QUEUE_LIMIT
-        {
+        if self.queued_page_bytes() > scan::QUEUE_LIMIT {
             return Err("Too many scanned pages waiting for review.".into());
         }
         for draft in &self.pending {
-            if draft.rows.is_empty()
-                || draft.rows.len() > 2000
+            if !super::valid_line_count(draft.rows.len(), &draft.pages)
                 || draft.filename.trim().is_empty()
                 || !scan::validate_pages(&draft.pages)
+                || draft
+                    .reviewed_pages
+                    .iter()
+                    .any(|&index| !draft.is_manual_page(index))
                 || draft.store.is_some_and(|s| !stores.contains(&s))
                 || draft.rows.iter().any(|row| {
                     !row.source.valid(&draft.pages)

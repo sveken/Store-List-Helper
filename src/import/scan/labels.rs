@@ -1,6 +1,6 @@
 use super::{
-    ParsedOrder,
-    grid::Grid,
+    CANCELLED, ParsedOrder, Words,
+    grid::Cell,
     native::{PrintedText, Runtime},
 };
 use crate::import::{ProductNames, normalized};
@@ -15,21 +15,39 @@ pub struct Label {
     pub check_special: bool,
 }
 
+impl Label {
+    fn unreadable(cell: &Cell) -> Self {
+        Self {
+            check_special: cell.special.is_some(),
+            ..Default::default()
+        }
+    }
+}
+
 const FIELDS: usize = 4;
 const GAP: u32 = 44;
 const HEIGHT: u32 = 68;
 
 /// Read the printed fields together, without the grid or handwriting.
 /// Whitespace keeps OCR from joining adjacent cells.
-pub fn read(grid: &Grid, ocr: &PrintedText) -> Result<Vec<Label>, String> {
+pub fn read(
+    image: &GrayImage,
+    cells: &[Cell],
+    read_words: impl Fn(&GrayImage) -> Words,
+    cancelled: impl Fn() -> bool,
+) -> Result<(Vec<Label>, bool), String> {
     let mut result = Vec::new();
-    for chunk in grid.cells.chunks(48) {
+    let mut incomplete = false;
+    for chunk in cells.chunks(48) {
+        if cancelled() {
+            return Err(CANCELLED.into());
+        }
         let mut widths = [0u32; FIELDS];
         let rows: Vec<_> = chunk
             .iter()
             .map(|row| {
                 let mut fields = [Some(row.product), row.size, row.code, row.special].map(|area| {
-                    let crop = area?.crop(&grid.image, 4, 3);
+                    let crop = area?.crop(image, 4, 3);
                     let scale = (43.0 / crop.height() as f32).min(1.5);
                     let w = ((crop.width() as f32 * scale).round() as u32).clamp(1, 900);
                     let h = ((crop.height() as f32 * scale).round() as u32).max(1);
@@ -63,9 +81,16 @@ pub fn read(grid: &Grid, ocr: &PrintedText) -> Result<Vec<Label>, String> {
                 }
             }
         }
-        let mut words = ocr
-            .words(&page)
-            .map_err(|e| format!("Could not read the product labels. {e}"))?;
+        // The row positions are already known. Keep the Order cells and
+        // require a manual product and special check for this batch only.
+        let mut words = match read_words(&page) {
+            Ok(words) if !words.is_empty() => words,
+            _ => {
+                incomplete = true;
+                result.extend(chunk.iter().map(Label::unreadable));
+                continue;
+            }
+        };
         words.sort_by(|a, b| a.left.total_cmp(&b.left));
         let mut text = vec![[const { String::new() }; FIELDS]; rows.len()];
         for word in words {
@@ -80,7 +105,15 @@ pub fn read(grid: &Grid, ocr: &PrintedText) -> Result<Vec<Label>, String> {
                 row[k].push_str(&word.text);
             }
         }
-        for ([name, size, code, mark], row) in text.into_iter().zip(rows) {
+        for (([name, size, code, mark], row), cell) in text.into_iter().zip(rows).zip(chunk) {
+            if [&name, &size, &code]
+                .iter()
+                .any(|field| field.len() > 512 || field.chars().any(char::is_control))
+            {
+                incomplete = true;
+                result.push(Label::unreadable(cell));
+                continue;
+            }
             let mark = mark.trim().to_ascii_lowercase();
             let special = matches!(mark.as_str(), "yes" | "y" | "1" | "true");
             let ink = row[3]
@@ -97,7 +130,7 @@ pub fn read(grid: &Grid, ocr: &PrintedText) -> Result<Vec<Label>, String> {
             });
         }
     }
-    Ok(result)
+    Ok((result, incomplete))
 }
 
 /// Once the batch's catalogue is known, reread just the unmatched, marked

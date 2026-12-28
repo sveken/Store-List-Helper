@@ -5,7 +5,7 @@ pub mod scan;
 
 use crate::model::Workspace;
 pub use review::{
-    Choice, Draft, Imports, Issue, Match, ProductNames, Review, Scope, SuggestionCache,
+    Choice, Draft, Imports, Issue, Match, ProductNames, Review, Row, Scope, SuggestionCache,
     product_names,
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ pub struct Line {
     pub location: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan: Option<scan::Source>,
+    // Entered beside a page that could not be read. No OCR value or crop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_page: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,11 +39,24 @@ pub struct ParsedOrder {
 
 impl Line {
     pub fn valid(&self, pages: &[scan::Page]) -> bool {
-        let source_ok = match &self.scan {
-            Some(source) => source.valid(pages) && (!source.empty || self.quantity == 0),
-            None => {
+        let source_ok = match (&self.scan, self.manual_page) {
+            (Some(source), None) => source.valid(pages) && (!source.empty || self.quantity == 0),
+            (None, Some(page)) => {
+                // Manual entries stay with the page when a guided scan is accepted.
+                pages
+                    .get(page)
+                    .is_some_and(|p| p.manual_reason.is_some() || p.guided)
+                    && self.quantity == 0
+                    && !self.special
+                    && !self.name.trim().is_empty()
+                    && self.retry_name.is_empty()
+                    && self.code.is_empty()
+                    && self.size.is_empty()
+            }
+            (None, None) => {
                 self.quantity != 0 && !self.name.trim().is_empty() && self.retry_name.is_empty()
             }
+            (Some(_), Some(_)) => false,
         };
         self.quantity <= 9999
             && source_ok
@@ -132,12 +148,25 @@ pub fn paste(text: &str) -> Result<ParsedOrder, String> {
     Ok(order)
 }
 
+pub const MAX_LINES: usize = 2000;
+
+fn valid_line_count(count: usize, pages: &[scan::Page]) -> bool {
+    count <= MAX_LINES
+        && (count > 0 || (!pages.is_empty() && pages.iter().all(|p| p.manual_reason.is_some())))
+}
+
 impl ParsedOrder {
     fn validate(&self) -> Result<(), String> {
-        if self.lines.is_empty() || self.lines.len() > 2000 {
+        if !valid_line_count(self.lines.len(), &self.pages) {
             return Err("Expected 1 to 2,000 order lines. No changes made.".into());
         }
-        if !scan::validate_pages(&self.pages) || !self.lines.iter().all(|l| l.valid(&self.pages)) {
+        if !scan::validate_pages(&self.pages)
+            || self.pages.iter().any(|p| p.guided)
+            || self
+                .lines
+                .iter()
+                .any(|l| l.manual_page.is_some() || !l.valid(&self.pages))
+        {
             return Err("An order line is invalid or too long. Check the source.".into());
         }
         Ok(())

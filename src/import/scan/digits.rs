@@ -107,9 +107,33 @@ fn glyphs(image: &GrayImage) -> Vec<GrayImage> {
     result
 }
 
+// Two slanted digits can overlap horizontally. Try a diagonal gap in either
+// direction, but only split a wide mark into full-height strokes.
+fn separate(clean: &GrayImage) -> Vec<GrayImage> {
+    let digits = glyphs(clean);
+    if let [wide] = digits.as_slice()
+        && wide.width() > wide.height()
+        && wide.height() * 2 > clean.height()
+    {
+        let (w, h) = wide.dimensions();
+        for forward in [true, false] {
+            let mut sheared = GrayImage::new(w + h * 2 / 5, h);
+            for (x, y, pixel) in wide.enumerate_pixels() {
+                let shift = if forward { y } else { h - 1 - y };
+                sheared.put_pixel(x + shift * 2 / 5, y, *pixel);
+            }
+            let split = glyphs(&sheared);
+            if split.len() >= 2 && split.iter().all(|d| d.height() * 2 > clean.height()) {
+                return split;
+            }
+        }
+    }
+    digits
+}
+
 fn read_at(cell: &GrayImage, threshold: u8) -> Reading {
     let clean = foreground(cell, threshold);
-    let digits = glyphs(&clean);
+    let digits = separate(&clean);
     let h = cell.height();
     // A flat dash (including a broken one) is common on an unrequested line.
     if digits.iter().all(|g| {
@@ -153,5 +177,20 @@ pub fn read(cell: &GrayImage) -> Reading {
     let faint = cell.pixels().filter(|p| p[0] < 60).count() < 24;
     let a = read_at(cell, if faint { 205 } else { 170 });
     let b = read_at(cell, if faint { 210 } else { 192 });
-    if a == b { a } else { Reading::Unclear }
+    if a != b {
+        return Reading::Unclear;
+    }
+    // Pale edges can join two strokes into a different digit. Only use
+    // the dark core to veto an estimate if enough of the writing survives.
+    if let Reading::Estimate(n) = a {
+        let strong = cell.pixels().filter(|p| p[0] < 128).count();
+        let total = cell.pixels().filter(|p| p[0] < 205).count();
+        if strong * 5 >= total * 2
+            && let Reading::Estimate(other) = read_at(cell, 128)
+            && n != other
+        {
+            return Reading::Unclear;
+        }
+    }
+    a
 }

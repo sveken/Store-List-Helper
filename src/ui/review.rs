@@ -1,4 +1,6 @@
+mod columns;
 mod footer;
+mod manual;
 mod photos;
 mod picker;
 mod table;
@@ -8,7 +10,7 @@ pub(in crate::ui) use picker::Picker;
 use super::{App, Dialog, Step, dialogs, theme::*};
 use crate::import::{Choice, Draft, SuggestionCache};
 use crate::model::Store;
-use eframe::egui::{Align, ComboBox, Context, Frame, Layout, Margin, TextEdit, Ui};
+use eframe::egui::{Align, ComboBox, Context, Frame, Layout, Margin, ScrollArea, TextEdit, Ui};
 
 #[derive(Default)]
 pub(super) struct ReviewUi {
@@ -95,7 +97,9 @@ impl App {
             let hint = draft.suggested_store(&self.data);
             let draft = &mut self.data.imports.pending[selected];
             self.review.was_checked |= draft.checked;
-            let scanned = draft.rows.iter().any(|r| r.source.scan.is_some());
+            let has_cells = draft.rows.iter().any(|r| r.source.scan.is_some());
+            let manual = draft.manual_pages().count();
+            let scanned = has_cells || manual > 0;
             let source_count = draft.source_count();
             ui.horizontal(|ui| {
                 changed |= store_controls(ui, draft, &self.data.stores, hint);
@@ -103,22 +107,55 @@ impl App {
                     if !draft.pages.is_empty() && ui.button("View source").clicked() {
                         self.review.open_page = Some(Viewer::new(0, None));
                     }
-                    ui.label(caption(format!(
-                        "{}   /   {}{}",
-                        line_count(source_count),
-                        pack_count(draft.original_total()),
-                        if scanned { " estimated" } else { "" }
-                    )));
+                    if manual > 0 {
+                        let remaining = draft.pending_manual_pages().count();
+                        ui.label(caption(format!(
+                            "{}   ·   Manual review {}/{manual}",
+                            line_count(source_count), manual - remaining
+                        )));
+                    } else {
+                        ui.label(caption(format!(
+                            "{}   /   {}{}",
+                            line_count(source_count),
+                            pack_count(draft.original_total()),
+                            if scanned { " estimated" } else { "" }
+                        )));
+                    }
                 });
             });
-            if !draft.warnings.is_empty() {
+            let pending = draft.pending_manual_pages().next();
+            if pending.is_some() || !draft.warnings.is_empty() {
                 Frame::new()
                     .fill(WARNING_BG)
                     .corner_radius(5)
                     .inner_margin(Margin::symmetric(10, 5))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.colored_label(AMBER, draft.warnings.join("  "));
+                        if let Some(page) = pending {
+                            ui.horizontal(|ui| {
+                                if ui.add(primary(&format!("Review page {}", page + 1))).clicked() {
+                                    self.review.open_page = Some(Viewer::new(page, None));
+                                }
+                                ui.colored_label(AMBER, "Select the Product and Order columns to scan again, or enter quantities by hand.");
+                            });
+                        }
+                        if !draft.warnings.is_empty() {
+                            // Leave room for a full row, the filters and Apply even
+                            // when a damaged file produces several warnings.
+                            let height = (ui.available_height() - 270.).max(40.);
+                            let warnings = draft.warnings.join("  ");
+                            ui.spacing_mut().scroll = eframe::egui::style::ScrollStyle::thin();
+                            ScrollArea::vertical()
+                                .id_salt(("review warnings", selected))
+                                .min_scrolled_height(40.)
+                                .max_height(height)
+                                .show(ui, |ui| {
+                                    let label = ui.colored_label(AMBER, &warnings);
+                                    if label.rect.height() > height {
+                                        label.on_hover_text(&warnings);
+                                    }
+                                });
+                        }
                     });
             }
             let draft = &self.data.imports.pending[selected];
@@ -127,7 +164,7 @@ impl App {
             ui.horizontal(|ui| {
                 for (label, filter) in [
                     (
-                        if scanned {
+                        if has_cells {
                             format!(
                                 "Marked ({})",
                                 draft
@@ -141,14 +178,14 @@ impl App {
                         },
                         Filter::All,
                     ),
-                    (format!("Needs review ({todo})"), Filter::Issues),
+                    (if manual > 0 { format!("Lines to check ({todo})") } else { format!("Needs review ({todo})") }, Filter::Issues),
                     ("On special".into(), Filter::Special),
                 ] {
                     if tab(ui, &label, self.review.filter == filter) {
                         self.review.filter = filter;
                     }
                 }
-                if scanned && tab(ui, "Blanks & dashes", self.review.filter == Filter::Blanks) {
+                if has_cells && tab(ui, "Blanks & dashes", self.review.filter == Filter::Blanks) {
                     self.review.filter = Filter::Blanks;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -165,9 +202,6 @@ impl App {
             let draft = &mut self.data.imports.pending[selected];
             let (pick, table_changed) = self.review.table(ui, draft, &review, &self.data.products);
             changed |= table_changed;
-            if table_changed && !draft.pages.is_empty() {
-                draft.checked = false;
-            }
             if let Some(page) = self.review.open_page.take() {
                 self.dialog = Some(Dialog::Scan(page));
             } else if let Some(i) = pick {

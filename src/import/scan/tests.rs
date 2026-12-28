@@ -1,5 +1,8 @@
 use super::*;
 mod files;
+mod forms;
+mod guided;
+mod recovery;
 use crate::{
     import::{Choice, Issue},
     sample,
@@ -7,6 +10,10 @@ use crate::{
 };
 use image::Luma;
 use std::path::Path;
+
+pub(crate) fn page(image: &GrayImage) -> Page {
+    Page::new(image).unwrap()
+}
 
 fn white(w: u32, h: u32) -> GrayImage {
     GrayImage::from_pixel(w, h, Luma([255]))
@@ -100,6 +107,65 @@ fn empty_dash_noise_clear_and_overwritten_digits_are_distinct() {
     assert_eq!(digits::read(&ones), Reading::Estimate(11));
 }
 
+#[test]
+fn a_handwritten_two_can_loop_back_over_its_base() {
+    let mut image = white(80, 38);
+    for (y, row) in [
+        "       ######",
+        "     ###    ##",
+        "    ##       ##",
+        "   ##        ##",
+        "            ##",
+        "           ##",
+        "          ##",
+        "         ##",
+        "        ##",
+        "  ########",
+        " ##    ####",
+        "##    ##  ##",
+        "##   ##    ##",
+        "######      ##",
+        " ###         ##",
+        "              ##",
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (x, _) in row.match_indices('#') {
+            fill(&mut image, 20 + 2 * x as u32, 3 + 2 * y as u32, 2, 2);
+        }
+    }
+    assert_eq!(digits::read(&image), Reading::Estimate(2));
+}
+
+#[test]
+fn slanted_digits_with_no_clear_vertical_gap_can_still_be_separate() {
+    for reversed in [false, true] {
+        let mut image = white(90, 40);
+        for y in 0..34 {
+            let shift = if reversed { y } else { 33 - y };
+            for x in [16, 32] {
+                fill(&mut image, x + shift * 3 / 5, y + 3, 5, 1);
+            }
+        }
+        assert_eq!(digits::read(&image), Reading::Estimate(11));
+    }
+}
+
+#[test]
+fn a_conflicting_dark_reading_requires_review_but_faint_ink_alone_is_valid() {
+    let mut image = white(90, 38);
+    for y in 4..34 {
+        for x in 0..5 {
+            image.put_pixel(18 + x, y, Luma([150]));
+            image.put_pixel(43 + x, y, Luma([150]));
+        }
+    }
+    assert_eq!(digits::read(&image), Reading::Estimate(11));
+    fill(&mut image, 18, 4, 5, 30);
+    assert_eq!(digits::read(&image), Reading::Unclear);
+}
+
 pub(crate) fn scanned_order() -> ParsedOrder {
     let source = Source {
         page: 0,
@@ -125,7 +191,7 @@ pub(crate) fn scanned_order() -> ParsedOrder {
         check_special: true,
     };
     ParsedOrder {
-        pages: vec![Page::new(&table()).unwrap()],
+        pages: vec![page(&table())],
         lines: vec![
             Line {
                 name: "Rye loaf".into(),

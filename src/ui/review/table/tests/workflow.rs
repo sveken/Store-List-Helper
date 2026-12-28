@@ -14,11 +14,6 @@ fn scan_app(ctx: &Context) -> App {
     App::new(ctx, data, Storage::open(Path::new(":memory:")).unwrap())
 }
 
-fn click_label(ctx: &Context, app: &mut App, label: &str) {
-    let output = frame(ctx, app, vec![]);
-    click(ctx, app, text_rect(&output, label).center());
-}
-
 #[test]
 fn editing_a_checked_scan_blocks_apply_until_it_is_checked_again() {
     let ctx = Context::default();

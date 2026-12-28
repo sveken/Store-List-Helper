@@ -59,25 +59,9 @@ fn cancel_after_worker_finishes_discards_the_whole_batch() {
     assert!(app.inbox.errors[0].contains("cancelled"));
 }
 
-#[test]
-fn dropped_files_enter_review_and_block_output_until_applied() {
-    let ctx = Context::default();
-    let mut app = fixture(&ctx);
-    let path = std::env::temp_dir().join(format!("store-list-drop-{}.txt", std::process::id()));
-    fs::File::create_new(&path).unwrap();
-    fs::write(&path, "3 x Country sourdough\n1 x Rye loaf").unwrap();
-    app.step = Step::Output;
+fn drop_files(ctx: &Context, app: &mut App, dropped_files: Vec<DroppedFile>) {
     let input = RawInput {
-        dropped_files: vec![
-            DroppedFile {
-                path: Some(path.clone()),
-                ..Default::default()
-            },
-            DroppedFile {
-                path: None,
-                ..Default::default()
-            },
-        ],
+        dropped_files,
         ..Default::default()
     };
     let _ = ctx.run(input, |ctx| app.receive_files(ctx));
@@ -87,6 +71,62 @@ fn dropped_files_enter_review_and_block_output_until_applied() {
         std::thread::sleep(Duration::from_millis(5));
         let _ = ctx.run(RawInput::default(), |ctx| app.receive_files(ctx));
     }
+}
+
+#[test]
+fn dropped_unreadable_scan_is_saved_and_available_for_review() {
+    let ctx = Context::default();
+    let mut app = fixture(&ctx);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("unclear.png");
+    image::GrayImage::from_pixel(310, 230, image::Luma([218]))
+        .save(&path)
+        .unwrap();
+    drop_files(
+        &ctx,
+        &mut app,
+        vec![DroppedFile {
+            path: Some(path),
+            ..Default::default()
+        }],
+    );
+    assert!(app.inbox.errors.is_empty(), "{:?}", app.inbox.errors);
+    assert_eq!(app.data.imports.pending.len(), 1);
+    assert!(!app.output_ready());
+    // Review must still work without the source file.
+    temp.close().unwrap();
+    let data = app.storage.load().unwrap().unwrap();
+    let draft = &data.imports.pending[0];
+    assert!(draft.rows.is_empty());
+    assert!(
+        screen::queue_summary(draft, &draft.review(&data))
+            .contains("Page 1   ·   Select columns or enter orders")
+    );
+    assert_eq!(draft.pages[0].decode().unwrap().dimensions(), (310, 230));
+}
+
+#[test]
+fn dropped_files_enter_review_and_block_output_until_applied() {
+    let ctx = Context::default();
+    let mut app = fixture(&ctx);
+    let path = std::env::temp_dir().join(format!("store-list-drop-{}.txt", std::process::id()));
+    fs::File::create_new(&path).unwrap();
+    fs::write(&path, "3 x Country sourdough\n1 x Rye loaf").unwrap();
+    app.step = Step::Output;
+    drop_files(
+        &ctx,
+        &mut app,
+        vec![
+            DroppedFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            },
+            DroppedFile {
+                path: None,
+                ..Default::default()
+            },
+        ],
+    );
     fs::remove_file(&path).unwrap();
     assert_eq!(app.inbox.errors.len(), 1);
     assert!(app.step == Step::Import);

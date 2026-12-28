@@ -78,7 +78,9 @@ impl ReviewUi {
             .show(ui, |ui| {
                 if rows.is_empty() {
                     ui.add_space(12.0);
-                    ui.label(if self.filter == Filter::Issues && review.todo() == 0 {
+                    ui.label(if draft.rows.is_empty() && draft.manual_pages().next().is_some() {
+                        "The scan is saved. Quantities you enter beside the page will appear here."
+                    } else if self.filter == Filter::Issues && review.todo() == 0 {
                         "All issues resolved. Check the quantities before applying."
                     } else {
                         "No items match this filter."
@@ -103,9 +105,13 @@ impl ReviewUi {
                         }
                         if result.changed {
                             self.highlight = None;
+                            draft.line_edited(i);
                         }
                         if let Some(page) = result.page {
-                            self.open_page = Some(Viewer::new(page, Some(i)));
+                            let focus = (!draft.pages[page].guided
+                                || draft.rows[i].source.scan.is_some())
+                            .then_some(i);
+                            self.open_page = Some(Viewer::new(page, focus));
                         }
                         if result.pick {
                             pick = Some(i);
@@ -239,6 +245,14 @@ impl Table {
             } else {
                 row.source.name.clone()
             });
+        } else if let Some(page) = row.source.manual_page {
+            if source
+                .link(format!("Page {}   ·   Manual entry", page + 1))
+                .clicked()
+            {
+                result.page = Some(page);
+            }
+            details.push(row.source.name.clone());
         } else {
             source
                 .add(egui::Label::new(strong(&row.source.name, 14.0)).truncate())
@@ -298,6 +312,7 @@ impl Table {
             (Some(Issue::Special), _) => ("", ERROR),
             (_, Match::Exact(_)) => ("Exact", TEAL),
             (_, Match::Saved(_)) => ("Saved", TEAL),
+            (_, Match::Chosen(_)) if row.source.manual_page.is_some() => ("Manual", TEAL),
             (_, Match::Chosen(_)) => (
                 match scope {
                     Scope::Once => "Once",

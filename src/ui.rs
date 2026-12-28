@@ -295,10 +295,12 @@ impl App {
             Dialog::Paste(paste) => (self.paste_dialog(ctx, paste), false),
             Dialog::Remove(index) => self.confirm_remove(ctx, *index),
             Dialog::Pick(picker) => picker.show(ctx, &mut self.data, &mut self.review),
-            Dialog::Scan(view) => {
-                let draft = &self.data.imports.pending[self.review.selected()];
-                (view.show(ctx, draft, &mut self.review), false)
-            }
+            Dialog::Scan(view) => view.show(
+                ctx,
+                &mut self.data.imports,
+                &mut self.review,
+                &self.data.products,
+            ),
             Dialog::Replace(index) => self.confirm_replace(ctx, *index),
             Dialog::Preview => (self.preview.enlarged(ctx, &self.data), false),
             Dialog::Print(selection) => {

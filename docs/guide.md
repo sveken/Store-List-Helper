@@ -13,9 +13,11 @@ For each new delivery, click **New day**, choose **Today**, **Tomorrow** or
 type a date or name, then **Start new day**. This returns to **1 · Import**
 with an empty order, ready for just the new order files.
 
-Scanning uses Windows PDF rendering and local Windows text recognition. For
-English forms, install English OCR in the Windows language options if it is
-missing. A small handwriting model is built into the executable. You do not
+Scanning uses Windows PDF rendering and local Windows text recognition.
+If English OCR is missing, select the columns to scan just the quantities
+and match products yourself, or enter orders beside the page.
+Install English OCR in Windows language options for automatic recognition.
+A small handwriting model is built into the executable. You do not
 need Python, a GPU for recognition or a separate model download. Test a few
 real orders and your printer before using the results for production.
 
@@ -42,9 +44,43 @@ real orders and your printer before using the results for production.
 Choose a store for each file. A filename can suggest a store. The delivery
 label is shared across stores in the current run.
 
-Use **Needs review** to find missing products, conflicting matches and
-unreadable quantities. Click the count beside **Back to import** to clear
-the search and jump to the first unresolved line.
+**If the scanner misses the columns**, click the numbered **Review page**
+button. Other pages keep their recognised lines.
+
+1. Choose **Select columns**. Rotate the page upright before selecting.
+   Click the **Product** column on the page, then **Order**. Leave out
+   **Need**. If there is a special flag, choose **Special** and click it.
+2. Check the highlighted rows. Tick **Skip first row (headings)** only if
+   the first highlighted row is a heading. If the lines are missing or
+   wrong, choose **Product** and drag a box from the first product to
+   the last, excluding headings. Drag across the width of **Order**.
+   Enter or correct **Rows** to match the number of product rows.
+3. Use **+ Group** for each additional set of columns. Choose **Scan again**.
+   Check the original cells beside the readings. Click a result to find it
+   on the page. Amber cells need a quantity. Grey cells will be skipped.
+4. Choose **Adjust columns** to try again or **Back to entry** to discard
+   the preview. **Use scan** adds just the selected groups to **Scan & fix**.
+   It keeps any entries you typed, so check for duplicates. Verify pack
+   sizes and codes against the page, as only selected fields are read.
+
+**To enter the page by hand**, stay in **Review page** or choose
+**Back to entry**. Reopen an unfinished page from **View source** or
+a **Manual entry** link.
+
+1. Use **Rotate**, **+** or **Fit width** to read the page. Find each
+   product in the catalogue beside it. Enter the **Order** quantity and
+   tick **Special** where needed. Leave unordered products blank.
+2. Press Enter to move down. Clear a quantity to remove that entry.
+   Use **Entered only** to check your work. The app saves edits as you
+   type, so you can close the page and finish later.
+3. Choose **Finish page**, or **No orders on this page** for a blank or
+   non-order page. The next unfinished page opens automatically.
+   Editing a manual line reopens its page for review. The app requires at
+   least one included order line before you can apply a file.
+
+Use **Needs review** (or **Lines to check**) to find missing products,
+conflicting matches and unreadable quantities. Click the count beside
+**Back to import** to clear the search and jump to the first unresolved line.
 
 If the app suggests a product, check the name and pack size, then click
 **Use once** to accept it for that line. Suggestions need your confirmation.
@@ -86,8 +122,8 @@ alone never assigns a product. Exact names can fill automatically. Use
   or verify the combined quantity before entering it once and skipping the
   other line.
 - Check the store and totals at the bottom. They cover the entire order,
-  even when a search or filter hides lines. The original estimate stays
-  at the top. Skipped lines exclude blank scan cells.
+  even when a search or filter hides lines. The top shows the original
+  estimate or manual review progress. Skipped lines exclude blank scan cells.
 - Review any warnings. For scans, tick **Checked against scan** beside
   **Apply store order**. Editing a scanned line or changing stores clears
   the tick. Check the order again before applying.
@@ -170,16 +206,31 @@ Filtered exports include only the selected products and stores.
 | Excel order | One worksheet with horizontal blocks of product, Size, Code, weight, Special, Need and Order. The final pair may be swapped. Save calculated formula results first. The reader uses saved values and never runs macros. |
 | Email `.eml`, UTF-8 `.txt`, pasted text | A single plain-text body with one item per line, such as `3 x Oat loaf` or `2 x Paper bags (B12, box)`. Prose is ignored. A footer like `Total: 2 lines, 5 packs` is checked against positive lines. Conflicting delivery days trigger a warning. |
 | Text PDF | A selectable-text list following the same quantity × item format on each page. Check the extracted lines against the PDF. |
-| Scanned PDF, PNG or JPEG | A complete, evenly ruled table with readable English headings, an Order column and a product column identified by its heading or the adjacent Size column. Use flat scans with clear grid lines. Sideways and slightly skewed pages are supported. Continuation pages must have the same columns. |
+| Scanned PDF, PNG or JPEG | Automatic reading works best on tables with regular rows and English headings. Each block needs an **Order** heading and a product column identified by its heading or the adjacent **Size** column. You can select columns yourself or enter quantities on pages the scanner cannot read. |
 
-Recognition is experimental. Free-form handwritten notes, complex corrections
-and arbitrary photos are unreliable. The app does not infer a quantity from
-Need when it cannot identify Order. Keep the original documents for comparison.
+The scanner can straighten rotated or slightly skewed pages, follow bowed
+columns and compensate for some shadows and faded lines. A continuation
+can shift or change size slightly. Repeat the headings on a form with
+equal-width columns so the scanner can tell which way up it is. If the
+scanner estimates a grid line, check the product and quantity on either
+side of the gap.
+
+If the app cannot find the columns, the page stays in **Scan & fix**.
+On very small images, **Select columns** can still flag marks for review.
+If a cell lacks enough detail, enter its quantity yourself. Check skipped
+rows too.
+To improve automatic reading, scan the whole page flat at a higher resolution.
+Keep the outside borders and headings visible, with **Need** and **Order**
+clearly separated. Only **Order** supplies quantities.
+Recognition is experimental. Check all quantities and skipped rows against
+the original. Free-form notes, corrections and photos taken at an angle
+remain unreliable.
 
 Select up to 32 files at a time, up to 16 MB each. Plain or pasted text is
 limited to 1 MB. Each order can contain up to 2,000 lines including skipped
 scan cells. PDFs can have up to 10 pages. Saved scan previews in the queue
-are limited to 32 MB in total.
+are limited to 32 MB in total. Damaged images, locked PDFs and pages that
+Windows cannot display can still prevent a file from importing.
 
 ## History, backups and privacy
 
@@ -243,7 +294,7 @@ cargo run --release --locked
 cargo fmt --all --check
 cargo clippy --release --locked --all-targets -- -D warnings
 cargo test --release --locked
-cargo test --release --locked windows_pdf_image_and_text_order -- --ignored
+cargo test --release --locked windows_pdf_ -- --ignored
 cargo test --release --locked microsoft_print_to_pdf -- --ignored --nocapture
 cargo test --release --locked sample_workbook -- --ignored
 ./scripts/package.ps1

@@ -1,4 +1,5 @@
 use super::*;
+mod manual;
 mod matches;
 use crate::model::{Order, Product, Store};
 use crate::storage::Storage;

@@ -7,6 +7,8 @@ use crate::{
 use egui::{Context, Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Shape};
 use std::path::Path;
 
+mod columns;
+mod manual;
 mod workflow;
 
 fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
@@ -141,6 +143,11 @@ fn click(ctx: &Context, app: &mut App, pos: Pos2) {
             ],
         );
     }
+}
+
+fn click_label(ctx: &Context, app: &mut App, label: &str) {
+    let output = frame(ctx, app, vec![]);
+    click(ctx, app, text_rect(&output, label).center());
 }
 
 #[test]

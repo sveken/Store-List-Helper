@@ -22,7 +22,11 @@ impl Picker {
     pub fn new(data: &Workspace, file: usize, row: usize, suggested: Option<i64>) -> Self {
         let draft = &data.imports.pending[file];
         let source = &draft.rows[row];
-        let suggested = suggested.or_else(|| data.imports.suggestion(&source.source));
+        let suggested = if source.source.manual_page.is_some() {
+            None
+        } else {
+            suggested.or_else(|| data.imports.suggestion(&source.source))
+        };
         let mut ranked = source.ranked_products(&data.products);
         ranked.sort_by_key(|id| Some(*id) != suggested);
         Self {
@@ -49,6 +53,7 @@ impl Picker {
         let mut create = false;
         let draft = &data.imports.pending[self.file];
         let row = &draft.rows[self.row];
+        let manual = row.source.manual_page.is_some();
         let modal = egui::Modal::new("choose product".into())
             .frame(card())
             .show(ctx, |ui| {
@@ -71,12 +76,14 @@ impl Picker {
                 ui.horizontal(|ui| {
                     ui.label(caption("Use this match"));
                     ui.selectable_value(&mut self.scope, Scope::Once, "Once");
-                    ui.add_enabled_ui(!row.source.name.trim().is_empty(), |ui| {
+                    ui.add_enabled_ui(!manual && !row.source.name.trim().is_empty(), |ui| {
                         ui.selectable_value(&mut self.scope, Scope::Store, "This store");
                         ui.selectable_value(&mut self.scope, Scope::All, "All stores");
                     });
                 });
-                ui.label(caption(if row.source.name.trim().is_empty() {
+                ui.label(caption(if manual {
+                    "Manual entries only affect this line."
+                } else if row.source.name.trim().is_empty() {
                     "The source name is unreadable. Choose a product for this line only."
                 } else if self.scope == Scope::Once {
                     "Check the pack size. Choosing a product here affects this line only."
@@ -143,7 +150,7 @@ impl Picker {
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Use automatic match").clicked() {
+                    if !manual && ui.button("Use automatic match").clicked() {
                         choose = Some(Choice::Auto);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -184,9 +191,7 @@ impl Picker {
             } else {
                 Scope::Once
             });
-            if !draft.pages.is_empty() {
-                draft.checked = false;
-            }
+            draft.line_edited(self.row);
         }
         (
             cancel || modal.should_close() || choose.is_some(),

@@ -56,7 +56,14 @@ impl App {
             }
             let all_skipped = review.skipped == draft.rows.len();
             let recheck = self.review.was_checked && !draft.checked;
-            if all_skipped {
+            let pending = draft.pending_manual_pages().next();
+            if let Some(page) = pending {
+                ui.colored_label(AMBER, format!("Finish page {} before applying.", page + 1));
+            } else if draft.rows.is_empty() {
+                ui.label(caption("No orders entered. Open View source to add lines or remove this file in Import."));
+            } else if all_skipped && draft.rows.iter().any(|r| r.source.blank()) {
+                ui.colored_label(AMBER, "No orders selected. Check Blanks & dashes for missed marks.");
+            } else if all_skipped {
                 ui.colored_label(ERROR, "All lines skipped. Remove this file in Import.");
             } else {
                 self.review.show_issues(ui, review);
@@ -69,10 +76,14 @@ impl App {
             if remember > 0 {
                 let noun = if remember == 1 { "match" } else { "matches" };
                 ui.label(caption(format!("{remember} {noun} will be saved")).color(TEAL));
-            } else if !recheck && !all_skipped {
-                ui.label(caption("Click a product to change or remember a match."));
+            } else if !recheck && !all_skipped && pending.is_none() {
+                ui.label(caption(if draft.rows.iter().all(|row| row.source.manual_page.is_some()) {
+                    "Click a page to review it or a product to change it."
+                } else {
+                    "Click a product to change or remember a match."
+                }));
             }
-            if recheck {
+            if recheck && pending.is_none() && !all_skipped {
                 let message = if scanned {
                     "Order changed. Check it against the scan again."
                 } else {
